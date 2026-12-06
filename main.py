@@ -1353,6 +1353,27 @@ class WifePlugin(GalleryApiMixin, Star):
         """取一条回复文案（配置里改过就用改过的）并填入占位符"""
         return fill_text(self.reply_texts[key], values)
 
+    @staticmethod
+    def _sender_role(event: AstrMessageEvent) -> str:
+        """发送者在群里的身份：owner / admin / member
+
+        aiocqhttp 会在 sender.role 里给出真实身份；QQ 官方机器人没有这个字段，
+        取不到就按普通成员处理，只认插件配置里的管理员。
+        """
+        sender = getattr(getattr(event, "message_obj", None), "sender", None)
+        return str(getattr(sender, "role", "") or "").lower()
+
+    def _can_manage_group(self, event: AstrMessageEvent) -> bool:
+        """能不能操作 NTR 开关、清理图鉴这类群级管理指令
+
+        插件管理员，或者群主 / 群管理员都可以。让群里的管理自己开关，
+        不用每次都来找我改配置。
+        """
+        uid = str(event.get_sender_id())
+        if uid in self.admins:
+            return True
+        return self._sender_role(event) in ("owner", "admin")
+
     def _say_at(self, key: str, qq: str, **values) -> list:
         """取一条带 {目标} 的文案拼成消息链：{目标} 的位置换成 @qq
 
@@ -1818,11 +1839,11 @@ class WifePlugin(GalleryApiMixin, Star):
             yield reply
 
     async def switch_ntr(self, event: AstrMessageEvent):
-        """切换 NTR 开关（仅管理员）"""
+        """切换 NTR 开关（插件管理员或群主 / 群管理员）"""
         uid = str(event.get_sender_id())
         nick = event.get_sender_name()
 
-        if uid not in self.admins:
+        if not self._can_manage_group(event):
             yield event.plain_result(self._say("no_permission", 昵称=nick))
             return
 
@@ -2311,13 +2332,13 @@ class WifePlugin(GalleryApiMixin, Star):
     # ==================== 图鉴清理 ====================
 
     async def clean_gallery(self, event: AstrMessageEvent):
-        """清理图鉴（仅管理员）：处理本群图鉴里对不上图片列表的旧记录
+        """清理图鉴（插件管理员或群主 / 群管理员）：处理本群图鉴里对不上图片列表的旧记录
 
         图床给图片改名或删图之后，图鉴里按旧名字记下的角色会一直留着。
         不带参数只预览要改什么；带「确认」时，只有和最近一次预览完全相同的方案才会执行，
         没预览过、预览已过期或图片列表在这期间变了，都改为再预览一次。执行前备份图鉴文件。
         """
-        if str(event.get_sender_id()) not in self.admins:
+        if not self._can_manage_group(event):
             yield event.plain_result(
                 self._say("no_permission", 昵称=event.get_sender_name())
             )

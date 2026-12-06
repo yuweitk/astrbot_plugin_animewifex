@@ -1573,6 +1573,32 @@ def read_bytes(path: str) -> bytes:
         return f.read()
 
 
+class StaffPermissionTest(PluginCase):
+    """群主 / 群管理员也能操作管理指令，不用只在插件配置里加人"""
+
+    def denied(self, uid):
+        return texts.HINT_DEFAULTS["no_permission"].replace("{昵称}", f"群友{uid}")
+
+    async def test_group_admin_can_toggle_ntr(self):
+        replies, _ = await self.say("切换ntr开关状态", uid="1001", role="admin")
+        self.assertEqual(replies, ["群友1001，NTR已关闭"])
+        replies, _ = await self.say("切换ntr开关状态", uid="1001", role="owner")
+        self.assertEqual(replies, ["群友1001，NTR已开启"])
+
+    async def test_member_cannot_toggle_ntr(self):
+        replies, _ = await self.say("切换ntr开关状态", uid="1002")
+        self.assertEqual(replies, [self.denied("1002")])
+        self.assertTrue(self.plugin.ntr_statuses.get(GID, True), "没权限时状态不应该被改")
+
+    async def test_group_admin_can_clean_gallery(self):
+        replies, _ = await self.say("清理图鉴", uid="1001", role="admin")
+        self.assertIn("图鉴记录", replies[0])
+
+    async def test_member_cannot_clean_gallery(self):
+        replies, _ = await self.say("清理图鉴", uid="1002")
+        self.assertEqual(replies, [self.denied("1002")])
+
+
 class ButtonMenuTest(PluginCase):
     """键盘按钮：常驻菜单里要能一键走到主要玩法"""
 

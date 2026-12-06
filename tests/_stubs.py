@@ -95,12 +95,16 @@ class Bot:
 class Event:
     """一条群消息。at 里的人会像 aiocqhttp 那样把「@昵称(QQ号)」拼进 message_str"""
 
-    def __init__(self, text, uid="1001", nick="小明", gid="555", at=(), bot=None):
+    def __init__(self, text, uid="1001", nick="小明", gid="555", at=(), bot=None,
+                 role="member"):
         chain = [Plain(text), *[At(qq, f"用户{qq}") for qq in at]]
         suffix = "".join(f" @用户{qq}({qq})" for qq in at)
         self.message_str = text + suffix
+        # role 和 aiocqhttp 一致：owner / admin / member
         self.message_obj = types.SimpleNamespace(
-            group_id=gid, message=[*chain, Plain(text)]
+            group_id=gid,
+            message=[*chain, Plain(text)],
+            sender=types.SimpleNamespace(role=role),
         )
         self.uid = uid
         self.nick = nick
