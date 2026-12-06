@@ -10,7 +10,7 @@ desc: |
 version: "2.5.0"
 astrbot_version: ">=4.0.0"
 author: monbed
-repo: https://github.com/monbed/astrbot_plugin_animewifex
+repo: https://github.com/yuweitk/astrbot_plugin_animewifex
 category: entertainment
 support_platforms:
   - aiocqhttp
@@ -24,9 +24,9 @@ tags:
   - 排行榜
   - 群聊
   - 娱乐
-social_link: https://github.com/monbed
+social_link: https://github.com/yuweitk
 links:
-  issues: https://github.com/monbed/astrbot_plugin_animewifex/issues
+  issues: https://github.com/yuweitk/astrbot_plugin_animewifex/issues
 pages:
   - name: gallery
     title: 老婆图库
