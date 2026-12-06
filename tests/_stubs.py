@@ -96,7 +96,7 @@ class Event:
     """一条群消息。at 里的人会像 aiocqhttp 那样把「@昵称(QQ号)」拼进 message_str"""
 
     def __init__(self, text, uid="1001", nick="小明", gid="555", at=(), bot=None):
-        chain = [At(qq, f"用户{qq}") for qq in at]
+        chain = [Plain(text), *[At(qq, f"用户{qq}") for qq in at]]
         suffix = "".join(f" @用户{qq}({qq})" for qq in at)
         self.message_str = text + suffix
         self.message_obj = types.SimpleNamespace(
@@ -146,6 +146,11 @@ class Context:
 
     def get_config(self, umo=None):
         return self._config
+
+    def register_web_api(self, route, handler, methods, desc=""):
+        """Web 接口替身：只记录注册，不真的开路由"""
+        self.web_routes = getattr(self, "web_routes", {})
+        self.web_routes[route] = (handler, tuple(methods), desc)
 
 
 class Star:
@@ -222,6 +227,16 @@ def install():
     event = module("astrbot.api.event", filter=event_filter, AstrMessageEvent=Event)
     event.__path__ = []
     module("astrbot.api.message_components", At=At, Plain=Plain, Image=Image)
+
+    class _WebRequest:
+        """Web 接口用的 request 替身：测试只验证指令，不验证 HTTP"""
+
+        query = {}
+
+        async def json(self, default=None):
+            return default
+
+    module("astrbot.api.web", request=_WebRequest())
     if importlib.util.find_spec("aiohttp") is None:
         module(
             "aiohttp",
