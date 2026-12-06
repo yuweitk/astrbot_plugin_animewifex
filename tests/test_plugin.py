@@ -1603,6 +1603,21 @@ class ButtonMenuTest(PluginCase):
                     f"{name} 的按钮「{button['label']}」指向了不存在的指令",
                 )
 
+    def test_main_grid_is_three_by_three(self):
+        """主要键盘的前三行要整齐，一排三个，别出现落单的按钮"""
+        for name, buttons in main.MD_BUTTONS.items():
+            if name in self.ADMIN_MENUS:
+                continue
+            rows = {}
+            for button in buttons:
+                rows.setdefault(button["row"], []).append(button)
+            for row, items in sorted(rows.items()):
+                if row >= 3:
+                    continue  # 第四行起是管理键和交换键，不按三列排
+                self.assertEqual(
+                    len(items), 3, f"{name} 第 {row + 1} 行不是 3 个"
+                )
+
     def test_button_rows_within_platform_limit(self):
         # QQ 官方自定义键盘最多 5 行，每行最多 5 个
         for name, buttons in main.MD_BUTTONS.items():

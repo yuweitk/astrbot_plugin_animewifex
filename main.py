@@ -211,20 +211,25 @@ MD_BUTTONS = {
     "牛老婆": _menu(),
     "换老婆": _menu(),
     "复仇": _menu(),
+    # 发起交换之后这一页要能一眼看全：三行九键铺满，管理键照旧挂最后
     "交换老婆": [
         _md_button("requests", "查看请求", "查看交换请求", "primary", 0),
+        _md_button("swap", "再发起交换", "交换老婆", "default", 0),
         _md_button("check", "查老婆", "查老婆", "default", 0),
-        _md_button("ntr", "牛老婆", "牛老婆", "danger", 0),
-        _md_button("draw", "抽老婆", "抽老婆", "default", 1),
-        _md_button("gallery", "老婆图鉴", "老婆图鉴", "success", 1),
+        _md_button("ntr", "牛老婆", "牛老婆", "danger", 1),
+        _md_button("change", "换老婆", "换老婆", "default", 1),
         _md_button("group", "群老婆", "群老婆", "default", 1),
-        _md_button("swap", "再发起交换", "交换老婆", "default", 2),
+        _md_button("draw", "抽老婆", "抽老婆", "primary", 2),
+        _md_button("gallery", "老婆图鉴", "老婆图鉴", "success", 2),
+        _md_button("rank", "老婆排行", "老婆排行", "default", 2),
+        *_admin_row(3),
     ],
     # 交换请求列表里每一行都能一键同意 / 拒绝
     "查看交换请求": [
-        _md_button("check", "查老婆", "查老婆", "default", 0),
         _md_button("swap", "发起交换", "交换老婆", "primary", 0),
-        _md_button("draw", "抽老婆", "抽老婆", "default", 0),
+        _md_button("check", "查老婆", "查老婆", "default", 0),
+        _md_button("ntr", "牛老婆", "牛老婆", "danger", 0),
+        _md_button("draw", "抽老婆", "抽老婆", "default", 1),
         _md_button("gallery", "老婆图鉴", "老婆图鉴", "success", 1),
         _md_button("group", "群老婆", "群老婆", "default", 1),
     ],
@@ -236,7 +241,7 @@ MD_BUTTONS = {
         _md_button("check", "查老婆", "查老婆", "default", 0),
         _md_button("draw", "抽老婆", "抽老婆", "default", 1),
         _md_button("group", "群老婆", "群老婆", "default", 1),
-        _md_button("swap", "交换老婆", "交换老婆", "default", 2),
+        _md_button("swap", "交换老婆", "交换老婆", "default", 1),
     ],
     "拒绝交换": [
         _md_button("reject", "拒绝交换", "拒绝交换", "danger", 0),
@@ -244,7 +249,7 @@ MD_BUTTONS = {
         _md_button("check", "查老婆", "查老婆", "default", 0),
         _md_button("draw", "抽老婆", "抽老婆", "default", 1),
         _md_button("group", "群老婆", "群老婆", "default", 1),
-        _md_button("swap", "交换老婆", "交换老婆", "default", 2),
+        _md_button("swap", "交换老婆", "交换老婆", "default", 1),
     ],
     # 管理类：重置次数
     "重置牛": [
