@@ -146,7 +146,7 @@ def _md_button(button_id: str, label: str, value: str, style: str, row: int) -> 
 
 # 主菜单：三行九键，抽/查/群看、牛/复仇/换、图鉴/群图鉴/排行
 def _menu(draw="抽老婆", check="查老婆", group="群老婆",
-          revenge="复仇", change="换老婆",
+          revenge="复仇", change="换老婆", swap="交换老婆",
           gallery="老婆图鉴", group_gallery="群老婆图鉴", rank="老婆排行",
           with_admin=True):
     """三行九宫格；默认在最下面再加一行管理键
@@ -162,6 +162,7 @@ def _menu(draw="抽老婆", check="查老婆", group="群老婆",
         _md_button("ntr", "牛老婆", "牛老婆", "danger", 1),
         _md_button("revenge", "复仇", revenge, "default", 1),
         _md_button("change", "换老婆", change, "default", 1),
+        _md_button("swap", "交换老婆", swap, "default", 1),
         _md_button("gallery", "老婆图鉴", gallery, "success", 2),
         _md_button("group_gallery", "群图鉴", group_gallery, "default", 2),
         _md_button("rank", "老婆排行", rank, "default", 2),
@@ -192,6 +193,7 @@ MD_BUTTONS = {
         _md_button("ntr", "牛老婆", "牛老婆", "danger", 0),
         _md_button("revenge", "复仇", "复仇", "default", 1),
         _md_button("change", "换老婆", "换老婆", "default", 1),
+        _md_button("swap", "交换老婆", "交换老婆", "default", 1),
         _md_button("group", "群老婆", "群老婆", "default", 1),
         _md_button("gallery", "老婆图鉴", "老婆图鉴", "success", 2),
         _md_button("group_gallery", "群图鉴", "群老婆图鉴", "default", 2),
@@ -210,6 +212,7 @@ MD_BUTTONS = {
     "复仇": _menu(),
     "交换老婆": [
         _md_button("requests", "查看请求", "查看交换请求", "primary", 0),
+        _md_button("swap", "再发起交换", "交换老婆", "default", 0),
         _md_button("check", "查老婆", "查老婆", "default", 0),
         _md_button("ntr", "牛老婆", "牛老婆", "danger", 0),
         _md_button("draw", "抽老婆", "抽老婆", "default", 1),
@@ -232,6 +235,7 @@ MD_BUTTONS = {
         _md_button("check", "查老婆", "查老婆", "default", 0),
         _md_button("draw", "抽老婆", "抽老婆", "default", 1),
         _md_button("group", "群老婆", "群老婆", "default", 1),
+        _md_button("swap", "交换老婆", "交换老婆", "default", 1),
     ],
     "拒绝交换": [
         _md_button("reject", "拒绝交换", "拒绝交换", "danger", 0),
@@ -239,6 +243,7 @@ MD_BUTTONS = {
         _md_button("check", "查老婆", "查老婆", "default", 0),
         _md_button("draw", "抽老婆", "抽老婆", "default", 1),
         _md_button("group", "群老婆", "群老婆", "default", 1),
+        _md_button("swap", "交换老婆", "交换老婆", "default", 1),
     ],
     # 管理类：重置次数
     "重置牛": [

@@ -1573,5 +1573,46 @@ def read_bytes(path: str) -> bytes:
         return f.read()
 
 
+class ButtonMenuTest(PluginCase):
+    """键盘按钮：常驻菜单里要能一键走到主要玩法"""
+
+    # 这几个是管理层指令自己的键盘，不需要再挂交换入口
+    ADMIN_MENUS = {
+        "重置牛",
+        "重置换",
+        "清理图鉴",
+        "切换ntr开关状态",
+        "切换NTR开关状态",
+    }
+
+    def test_swap_button_in_every_menu(self):
+        for name, buttons in main.MD_BUTTONS.items():
+            if name in self.ADMIN_MENUS:
+                continue
+            values = [b["value"] for b in buttons]
+            self.assertIn("交换老婆", values, f"{name} 的键盘缺「交换老婆」")
+
+    def test_button_values_are_known_commands(self):
+        for name, buttons in main.MD_BUTTONS.items():
+            for button in buttons:
+                # 「清理图鉴 确认」这种带参数的按钮，只看第一个词
+                command = button["value"].split()[0]
+                self.assertIn(
+                    command,
+                    self.plugin.commands,
+                    f"{name} 的按钮「{button['label']}」指向了不存在的指令",
+                )
+
+    def test_button_rows_within_platform_limit(self):
+        # QQ 官方自定义键盘最多 5 行，每行最多 5 个
+        for name, buttons in main.MD_BUTTONS.items():
+            rows = {}
+            for button in buttons:
+                rows.setdefault(button["row"], []).append(button)
+            self.assertLessEqual(len(rows), 5, f"{name} 的键盘超过 5 行")
+            for row, items in rows.items():
+                self.assertLessEqual(len(items), 5, f"{name} 第 {row} 行超过 5 个按钮")
+
+
 if __name__ == "__main__":
     unittest.main()
