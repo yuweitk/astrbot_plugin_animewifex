@@ -162,9 +162,9 @@ def _menu(draw="抽老婆", check="查老婆", group="群老婆",
         _md_button("ntr", "牛老婆", "牛老婆", "danger", 1),
         _md_button("revenge", "复仇", revenge, "default", 1),
         _md_button("change", "换老婆", change, "default", 1),
-        _md_button("gallery", "老婆图鉴", gallery, "success", 2),
+        _md_button("gallery", "图鉴", gallery, "success", 2),
         _md_button("group_gallery", "群图鉴", group_gallery, "default", 2),
-        _md_button("rank", "老婆排行", rank, "default", 2),
+        _md_button("rank", "排行", rank, "default", 2),
     ]
     if with_admin:
         buttons += _admin_row(3)
@@ -182,7 +182,7 @@ def _admin_row(row: int) -> list[dict]:
     return [
         _md_button("reset_ntr", "重置牛", "重置牛", "default", row),
         _md_button("reset_change", "重置换", "重置换", "default", row),
-        _md_button("clean", "清理图鉴", "清理图鉴", "default", row),
+        _md_button("clean", "清图鉴", "清理图鉴", "default", row),
         _md_button("toggle_ntr", "NTR开关", "切换ntr开关状态", "default", row),
     ]
 
@@ -195,9 +195,9 @@ MD_BUTTONS = {
         _md_button("revenge", "复仇", "复仇", "default", 1),
         _md_button("change", "换老婆", "换老婆", "default", 1),
         _md_button("group", "群老婆", "群老婆", "default", 1),
-        _md_button("gallery", "老婆图鉴", "老婆图鉴", "success", 2),
+        _md_button("gallery", "图鉴", "老婆图鉴", "success", 2),
         _md_button("group_gallery", "群图鉴", "群老婆图鉴", "default", 2),
-        _md_button("rank", "老婆排行", "老婆排行", "default", 2),
+        _md_button("rank", "排行", "老婆排行", "default", 2),
         *_admin_row(3),
         _md_button("swap", "交换老婆", "交换老婆", "default", 4),
     ],
@@ -211,17 +211,17 @@ MD_BUTTONS = {
     "牛老婆": _menu(),
     "换老婆": _menu(),
     "复仇": _menu(),
-    # 发起交换之后这一页要能一眼看全：三行九键铺满，管理键照旧挂最后
+    # 交换页：每行三个，长标签每行只有一个
     "交换老婆": [
         _md_button("requests", "查看请求", "查看交换请求", "primary", 0),
-        _md_button("swap", "再发起交换", "交换老婆", "default", 0),
         _md_button("check", "查老婆", "查老婆", "default", 0),
-        _md_button("ntr", "牛老婆", "牛老婆", "danger", 1),
+        _md_button("ntr", "牛老婆", "牛老婆", "danger", 0),
+        _md_button("draw", "抽老婆", "抽老婆", "primary", 1),
         _md_button("change", "换老婆", "换老婆", "default", 1),
         _md_button("group", "群老婆", "群老婆", "default", 1),
-        _md_button("draw", "抽老婆", "抽老婆", "primary", 2),
-        _md_button("gallery", "老婆图鉴", "老婆图鉴", "success", 2),
-        _md_button("rank", "老婆排行", "老婆排行", "default", 2),
+        _md_button("swap", "再发起交换", "交换老婆", "default", 2),
+        _md_button("gallery", "图鉴", "老婆图鉴", "success", 2),
+        _md_button("rank", "排行", "老婆排行", "default", 2),
         *_admin_row(3),
     ],
     # 交换请求列表里每一行都能一键同意 / 拒绝
@@ -230,23 +230,23 @@ MD_BUTTONS = {
         _md_button("check", "查老婆", "查老婆", "default", 0),
         _md_button("ntr", "牛老婆", "牛老婆", "danger", 0),
         _md_button("draw", "抽老婆", "抽老婆", "default", 1),
-        _md_button("gallery", "老婆图鉴", "老婆图鉴", "success", 1),
+        _md_button("gallery", "图鉴", "老婆图鉴", "success", 1),
         _md_button("group", "群老婆", "群老婆", "default", 1),
     ],
     # 同意 / 拒绝交换：这两个指令要用 @ 指定对方，键盘代替不了，
     # 所以按钮只负责把指令打到输入框，剩下的由用户点人
     "同意交换": [
         _md_button("agree", "同意交换", "同意交换", "success", 0),
-        _md_button("requests", "查看请求", "查看交换请求", "primary", 0),
         _md_button("check", "查老婆", "查老婆", "default", 0),
+        _md_button("ntr", "牛老婆", "牛老婆", "danger", 0),
         _md_button("draw", "抽老婆", "抽老婆", "default", 1),
         _md_button("group", "群老婆", "群老婆", "default", 1),
         _md_button("swap", "交换老婆", "交换老婆", "default", 1),
     ],
     "拒绝交换": [
         _md_button("reject", "拒绝交换", "拒绝交换", "danger", 0),
-        _md_button("requests", "查看请求", "查看交换请求", "primary", 0),
         _md_button("check", "查老婆", "查老婆", "default", 0),
+        _md_button("ntr", "牛老婆", "牛老婆", "danger", 0),
         _md_button("draw", "抽老婆", "抽老婆", "default", 1),
         _md_button("group", "群老婆", "群老婆", "default", 1),
         _md_button("swap", "交换老婆", "交换老婆", "default", 1),
@@ -287,7 +287,7 @@ MD_BUTTONS = {
     "清理图鉴": [
         _md_button("clean_confirm", "确认清理", "清理图鉴 确认", "danger", 0),
         _md_button("draw", "抽老婆", "抽老婆", "primary", 0),
-        _md_button("gallery", "老婆图鉴", "老婆图鉴", "success", 0),
+        _md_button("gallery", "图鉴", "老婆图鉴", "success", 0),
         _md_button("check", "查老婆", "查老婆", "default", 1),
         _md_button("group", "群老婆", "群老婆", "default", 1),
     ],
