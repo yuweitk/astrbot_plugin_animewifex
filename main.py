@@ -1362,13 +1362,27 @@ class WifePlugin(GalleryApiMixin, Star):
 
     @staticmethod
     def _sender_role(event: AstrMessageEvent) -> str:
-        """发送者在群里的身份：owner / admin / member
+        """发送者在群里的身份：owner / admin / member，取不到返回空串
 
-        aiocqhttp 会在 sender.role 里给出真实身份；QQ 官方机器人没有这个字段，
-        取不到就按普通成员处理，只认插件配置里的管理员。
+        两个平台给的字段不一样：
+        - aiocqhttp：message_obj.sender.role
+        - QQ 官方：raw_message.author.member_role（消息体里就带着，不用再查接口），
+          有些版本会放在 raw_data.author 里，也一并兜住。
         """
-        sender = getattr(getattr(event, "message_obj", None), "sender", None)
-        return str(getattr(sender, "role", "") or "").lower()
+        message_obj = getattr(event, "message_obj", None)
+        raw = getattr(message_obj, "raw_message", None)
+        role = getattr(getattr(raw, "author", None), "member_role", "") or ""
+        if not role and isinstance(raw, dict):
+            role = (raw.get("author") or {}).get("member_role", "") or ""
+        if not role:
+            raw_data = getattr(raw, "raw_data", None)
+            if isinstance(raw_data, dict):
+                role = (raw_data.get("author") or {}).get("member_role", "") or ""
+        if not role:
+            role = getattr(getattr(message_obj, "sender", None), "role", "") or ""
+        role = getattr(role, "value", role)
+        normalized = str(role or "").strip().lower()
+        return normalized if normalized in ("owner", "admin", "member") else ""
 
     async def _can_manage_group(self, event: AstrMessageEvent) -> bool:
         """能不能操作 NTR 开关、清理图鉴这类群级管理指令
@@ -1380,8 +1394,12 @@ class WifePlugin(GalleryApiMixin, Star):
         uid = str(event.get_sender_id())
         if uid in self.admins:
             return True
-        if self._sender_role(event) in ("owner", "admin"):
+        role = self._sender_role(event)
+        if role in ("owner", "admin"):
             return True
+        if role == "member":
+            # 已经明确是普通成员，不用再去查接口
+            return False
         return await self._qq_member_role(event, uid) in ("owner", "admin")
 
     async def _qq_member_role(self, event: AstrMessageEvent, uid: str) -> str:
@@ -1408,15 +1426,22 @@ class WifePlugin(GalleryApiMixin, Star):
         http = getattr(api, "_http", None)
         role, ttl = "", ROLE_FAIL_CACHE_SECONDS
         if http is not None:
-            route = _qq_group_route(
-                "GET",
-                "/v2/groups/{group_openid}/members/{member_openid}",
-                group_openid=quote(group_openid, safe=""),
-                member_openid=quote(str(uid), safe=""),
-            )
             try:
+                check_session = getattr(http, "check_session", None)
+                if check_session is not None:
+                    await check_session()
+                route = _qq_group_route(
+                    "GET",
+                    "/v2/groups/{group_openid}/members/{member_openid}",
+                    group_openid=quote(group_openid, safe=""),
+                    member_openid=quote(str(uid), safe=""),
+                )
+                route.is_sandbox = bool(getattr(http, "is_sandbox", False))
                 resp = await asyncio.wait_for(http.request(route), timeout=ROLE_LOOKUP_TIMEOUT)
-                if isinstance(resp, dict):
+                # 返回的 member_openid 不是本人时当作没查到，避免身份错位
+                if isinstance(resp, dict) and (
+                    not resp.get("member_openid") or str(resp["member_openid"]) == str(uid)
+                ):
                     role = str(resp.get("member_role") or "").lower()
                     ttl = ROLE_CACHE_SECONDS
             except Exception as exc:

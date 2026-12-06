@@ -88,6 +88,11 @@ class _Http:
         self.response = response
         self.error = error
         self.calls = 0
+        self.is_sandbox = False
+        self.session_checks = 0
+
+    async def check_session(self):
+        self.session_checks += 1
 
     async def request(self, route, **kwargs):
         self.calls += 1
@@ -119,13 +124,17 @@ class Event:
     """一条群消息。at 里的人会像 aiocqhttp 那样把「@昵称(QQ号)」拼进 message_str"""
 
     def __init__(self, text, uid="1001", nick="小明", gid="555", at=(), bot=None,
-                 role="member", group_openid=None):
+                 role="member", group_openid=None, author_role=""):
         chain = [Plain(text), *[At(qq, f"用户{qq}") for qq in at]]
         suffix = "".join(f" @用户{qq}({qq})" for qq in at)
         self.message_str = text + suffix
         # role 和 aiocqhttp 一致：owner / admin / member
         raw = (
-            types.SimpleNamespace(group_openid=group_openid)
+            types.SimpleNamespace(
+                group_openid=group_openid,
+                author=types.SimpleNamespace(member_role=author_role),
+                raw_data={},
+            )
             if group_openid
             else None
         )

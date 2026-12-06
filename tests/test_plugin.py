@@ -1602,13 +1602,13 @@ class StaffPermissionTest(PluginCase):
         """QQ 官方机器人：账号没 role 字段，靠查群成员信息拿到 admin"""
         bot = _stubs.Bot(member_role="admin")
         replies, _ = await self.say(
-            "切换ntr开关状态", uid="1003", group_openid="G_OPENID", bot=bot
+            "切换ntr开关状态", uid="1003", role="", group_openid="G_OPENID", bot=bot
         )
         self.assertEqual(replies, ["群友1003，NTR已关闭"])
         self.assertEqual(bot.api._http.calls, 1)
         # 同一个人再来一次，走缓存不再打接口
         replies, _ = await self.say(
-            "切换ntr开关状态", uid="1003", group_openid="G_OPENID", bot=bot
+            "切换ntr开关状态", uid="1003", role="", group_openid="G_OPENID", bot=bot
         )
         self.assertEqual(replies, ["群友1003，NTR已开启"])
         self.assertEqual(bot.api._http.calls, 1, "第二次应该命中缓存")
@@ -1616,9 +1616,34 @@ class StaffPermissionTest(PluginCase):
     async def test_qq_official_owner_can_clean_gallery(self):
         bot = _stubs.Bot(member_role="owner")
         replies, _ = await self.say(
-            "清理图鉴", uid="1004", group_openid="G_OPENID", bot=bot
+            "清理图鉴", uid="1004", role="", group_openid="G_OPENID", bot=bot
         )
         self.assertIn("图鉴记录", replies[0])
+
+    async def test_qq_official_role_in_message_needs_no_api(self):
+        """消息体里自带 member_role 时直接用，不用再打接口"""
+        bot = _stubs.Bot()
+        replies, _ = await self.say(
+            "切换ntr开关状态",
+            uid="1005",
+            group_openid="G_OPENID",
+            author_role="admin",
+            bot=bot,
+        )
+        self.assertEqual(replies, ["群友1005，NTR已关闭"])
+        self.assertEqual(bot.api._http.calls, 0, "不应该再查接口")
+
+    async def test_qq_official_plain_member_not_looked_up(self):
+        bot = _stubs.Bot()
+        replies, _ = await self.say(
+            "切换ntr开关状态",
+            uid="1006",
+            group_openid="G_OPENID",
+            author_role="member",
+            bot=bot,
+        )
+        self.assertEqual(replies, [self.denied("1006")])
+        self.assertEqual(bot.api._http.calls, 0)
 
     async def test_qq_official_without_api_permission_is_denied(self):
         """接口没开白名单（11253）时按普通成员处理，不能越权"""
