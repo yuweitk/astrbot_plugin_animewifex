@@ -1,0 +1,129 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="referrer" content="no-referrer" />
+    <title>老婆图库</title>
+    <link rel="stylesheet" href="./style.css" />
+  </head>
+  <body>
+    <header class="topbar">
+      <div class="brand">
+        <span class="logo">👰</span>
+        <h1>老婆图库</h1>
+      </div>
+      <div class="actions">
+        <button type="button" id="btn-crawl" class="primary">抓一批新图</button>
+        <button type="button" id="btn-refresh">刷新</button>
+        <button type="button" id="btn-config">图库设置</button>
+      </div>
+    </header>
+
+    <nav class="tabs">
+      <button type="button" class="tab active" data-tab="pending">待审核</button>
+      <button type="button" class="tab" data-tab="library">已入库</button>
+      <button type="button" class="tab" data-tab="rejected">拒绝区</button>
+      <button type="button" class="tab" data-tab="dupes">重复图</button>
+    </nav>
+
+    <section class="stats" id="stats"></section>
+
+    <section class="toolbar">
+      <label class="filter" id="filter-source-wrap">
+        只看
+        <select id="filter-source">
+          <option value="">全部</option>
+          <option value="vision">AI 认出</option>
+          <option value="tag">仅按标签</option>
+          <option value="manual">手动改过</option>
+        </select>
+      </label>
+      <label class="filter">
+        搜索
+        <input type="search" id="search" placeholder="角色 / 作品 / 作者" />
+      </label>
+      <div class="bulk">
+        <button type="button" id="btn-select-all">全选</button>
+        <button type="button" id="btn-approve" class="primary">通过所选</button>
+        <button type="button" id="btn-reject" class="danger">拒绝所选</button>
+        <button type="button" id="btn-reclaim" class="danger">回收所选</button>
+        <button type="button" id="btn-restore">恢复所选</button>
+        <button type="button" id="btn-purge" class="danger">永久删除</button>
+        <button type="button" id="btn-dupes">查找重复</button>
+      </div>
+    </section>
+
+    <section class="grid" id="grid">
+      <p class="empty">正在加载…</p>
+    </section>
+
+    <div class="pager" id="pager"></div>
+
+    <!-- 大图预览 + 改名 -->
+    <div class="modal hidden" id="modal">
+      <div class="modal-body">
+        <div class="modal-preview"><img id="modal-img" alt="" /></div>
+        <div class="modal-side">
+          <h2 id="modal-title">编辑图片</h2>
+          <label>作品名<input id="edit-series" placeholder="例如 原神" /></label>
+          <label>角色名<input id="edit-character" placeholder="例如 胡桃" /></label>
+          <p class="meta" id="modal-meta"></p>
+          <div class="modal-actions">
+            <button type="button" id="modal-approve" class="primary">改名并入图库</button>
+            <button type="button" id="modal-reject" class="danger">拒绝这张</button>
+            <button type="button" id="modal-delete" class="danger">删除这张</button>
+            <button type="button" id="modal-close">关闭</button>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- 图库设置 -->
+    <div class="modal hidden" id="config-modal">
+      <div class="modal-body narrow">
+        <div class="modal-side">
+          <h2>图库设置</h2>
+          <p class="hint">主图库：<code id="main-dir"></code></p>
+          <label>
+            额外图库目录（一行一个绝对路径）
+            <textarea id="extra-dirs" rows="4" placeholder="/home/user/图片/老婆图包"></textarea>
+          </label>
+          <label>
+            抓图标签（逗号=或，&amp;=且，最多3组）
+            <input id="crawl-tags" placeholder="初音ミク,胡桃&原神 ｜ 留空随机" />
+          </label>
+          <label>
+            抓图关键词（可选）
+            <input id="crawl-keyword" placeholder="留空即可" />
+          </label>
+          <div class="row2">
+            <label>每次张数<input id="crawl-num" type="number" min="1" max="20" /></label>
+            <label>间隔小时<input id="crawl-hours" type="number" min="1" max="720" /></label>
+          </div>
+          <label>抓取尺寸
+            <select id="crawl-size">
+              <option value="regular">regular（推荐）</option>
+              <option value="original">original（清晰但大）</option>
+              <option value="small">small</option>
+              <option value="medium">medium</option>
+              <option value="square_medium">square_medium</option>
+              <option value="thumb">thumb</option>
+            </select>
+          </label>
+          <label class="inline">
+            <input type="checkbox" id="crawl-enabled" /> 开启定时抓图
+          </label>
+          <p class="meta" id="vision-label"></p>
+          <div class="modal-actions">
+            <button type="button" id="config-save" class="primary">保存</button>
+            <button type="button" id="config-close">关闭</button>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <div id="toast" class="toast hidden"></div>
+    <script type="module" src="./app.js"></script>
+  </body>
+</html>
