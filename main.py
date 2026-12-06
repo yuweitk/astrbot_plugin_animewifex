@@ -162,27 +162,28 @@ def _menu(draw="抽老婆", check="查老婆", group="群老婆",
         _md_button("ntr", "牛老婆", "牛老婆", "danger", 1),
         _md_button("revenge", "复仇", revenge, "default", 1),
         _md_button("change", "换老婆", change, "default", 1),
-        _md_button("swap", "交换老婆", swap, "default", 1),
         _md_button("gallery", "老婆图鉴", gallery, "success", 2),
         _md_button("group_gallery", "群图鉴", group_gallery, "default", 2),
         _md_button("rank", "老婆排行", rank, "default", 2),
     ]
     if with_admin:
         buttons += _admin_row(3)
+        # 交换老婆得再 @ 一个人，单独占最后一行，前三行才不会被挤成四个
+        buttons.append(_md_button("swap", "交换老婆", swap, "default", 4))
     return buttons
 
 
 def _admin_row(row: int) -> list[dict]:
-    """管理功能那两行：第四行重置与清理，第五行放 NTR 开关
+    """管理功能：第四行挤成一行，把行数省下来给交换老婆
 
-    NTR 开关影响的是全群能否牛老婆，比重置次数更「重」，单独占一行，
-    也避免误触时和重置键挨在一起。
+    重置牛 / 重置换 / 清理图鉴 / NTR 开关都是低频操作，一行放四个反而更好找；
+    NTR 开关放在最右侧，和重置键之间隔着清理图鉴，不容易误触。
     """
     return [
         _md_button("reset_ntr", "重置牛", "重置牛", "default", row),
         _md_button("reset_change", "重置换", "重置换", "default", row),
         _md_button("clean", "清理图鉴", "清理图鉴", "default", row),
-        _md_button("toggle_ntr", "NTR开关", "切换ntr开关状态", "default", row + 1),
+        _md_button("toggle_ntr", "NTR开关", "切换ntr开关状态", "default", row),
     ]
 
 
@@ -193,12 +194,12 @@ MD_BUTTONS = {
         _md_button("ntr", "牛老婆", "牛老婆", "danger", 0),
         _md_button("revenge", "复仇", "复仇", "default", 1),
         _md_button("change", "换老婆", "换老婆", "default", 1),
-        _md_button("swap", "交换老婆", "交换老婆", "default", 1),
         _md_button("group", "群老婆", "群老婆", "default", 1),
         _md_button("gallery", "老婆图鉴", "老婆图鉴", "success", 2),
         _md_button("group_gallery", "群图鉴", "群老婆图鉴", "default", 2),
         _md_button("rank", "老婆排行", "老婆排行", "default", 2),
         *_admin_row(3),
+        _md_button("swap", "交换老婆", "交换老婆", "default", 4),
     ],
     "查老婆": _menu(),
     "群老婆": _menu(),
@@ -212,12 +213,12 @@ MD_BUTTONS = {
     "复仇": _menu(),
     "交换老婆": [
         _md_button("requests", "查看请求", "查看交换请求", "primary", 0),
-        _md_button("swap", "再发起交换", "交换老婆", "default", 0),
         _md_button("check", "查老婆", "查老婆", "default", 0),
         _md_button("ntr", "牛老婆", "牛老婆", "danger", 0),
         _md_button("draw", "抽老婆", "抽老婆", "default", 1),
         _md_button("gallery", "老婆图鉴", "老婆图鉴", "success", 1),
         _md_button("group", "群老婆", "群老婆", "default", 1),
+        _md_button("swap", "再发起交换", "交换老婆", "default", 2),
     ],
     # 交换请求列表里每一行都能一键同意 / 拒绝
     "查看交换请求": [
@@ -235,7 +236,7 @@ MD_BUTTONS = {
         _md_button("check", "查老婆", "查老婆", "default", 0),
         _md_button("draw", "抽老婆", "抽老婆", "default", 1),
         _md_button("group", "群老婆", "群老婆", "default", 1),
-        _md_button("swap", "交换老婆", "交换老婆", "default", 1),
+        _md_button("swap", "交换老婆", "交换老婆", "default", 2),
     ],
     "拒绝交换": [
         _md_button("reject", "拒绝交换", "拒绝交换", "danger", 0),
@@ -243,7 +244,7 @@ MD_BUTTONS = {
         _md_button("check", "查老婆", "查老婆", "default", 0),
         _md_button("draw", "抽老婆", "抽老婆", "default", 1),
         _md_button("group", "群老婆", "群老婆", "default", 1),
-        _md_button("swap", "交换老婆", "交换老婆", "default", 1),
+        _md_button("swap", "交换老婆", "交换老婆", "default", 2),
     ],
     # 管理类：重置次数
     "重置牛": [
