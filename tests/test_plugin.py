@@ -1590,7 +1590,18 @@ class ButtonMenuTest(PluginCase):
             if name in self.ADMIN_MENUS:
                 continue
             values = [b["value"] for b in buttons]
-            self.assertIn("交换老婆", values, f"{name} 的键盘缺「交换老婆」")
+            # 交换老婆自己的页面用「同意 / 拒绝交换」代替重复的交换入口
+            ok = "交换老婆" in values or (
+                "同意交换" in values and "拒绝交换" in values
+            )
+            self.assertTrue(ok, f"{name} 的键盘没有交换相关入口")
+
+    def test_swap_reply_offers_agree_and_reject(self):
+        """发起交换后的那一页，最后一行必须是同意 / 拒绝"""
+        buttons = main.MD_BUTTONS["交换老婆"]
+        last_row = max(b["row"] for b in buttons)
+        labels = [b["label"] for b in buttons if b["row"] == last_row]
+        self.assertEqual(labels, ["同意交换", "拒绝交换"])
 
     def test_button_values_are_known_commands(self):
         for name, buttons in main.MD_BUTTONS.items():
