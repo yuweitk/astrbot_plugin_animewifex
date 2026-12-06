@@ -118,6 +118,11 @@ ARG_BOARD = "board"  # 可以带榜单名
 ARG_CONFIRM = "confirm"  # 可以带「确认」
 CONFIRM_WORD = "确认"
 # 指令末尾可以带的标点和语气符号，「抽老婆！」「抽老婆~」同样算指令
+# 群成员身份查询：查到缓存 5 分钟，查不到（多半是接口没开权限）缓存半小时
+ROLE_CACHE_SECONDS = 300
+ROLE_FAIL_CACHE_SECONDS = 1800
+ROLE_LOOKUP_TIMEOUT = 3
+
 TRAILING_PUNCT = " \t\r\n!！?？。.~～,，、…"
 # 页码只认独立的一段（「2」「第2页」）；限制位数，避免超长数字串触发整数转换上限
 PAGE_TOKEN = re.compile(r"第?(\d{1,6})页?")
@@ -341,6 +346,8 @@ class WifePlugin(GalleryApiMixin, Star):
         self.md_sender = QQMarkdownSender()
         # {群: (预览过的清理方案, 预览的时间)}，见 clean_gallery
         self._cleanup_previews = {}
+        # {(group_openid, member_openid): (过期时间, 角色)}，QQ 官方机器人查身份用
+        self._role_cache = {}
         self._daily_cleanup_task = None
         # 正在刷新图片列表的任务，以及最近一次开始刷新的时间（time.monotonic）
         self._list_refresh_task = None
@@ -1363,16 +1370,62 @@ class WifePlugin(GalleryApiMixin, Star):
         sender = getattr(getattr(event, "message_obj", None), "sender", None)
         return str(getattr(sender, "role", "") or "").lower()
 
-    def _can_manage_group(self, event: AstrMessageEvent) -> bool:
+    async def _can_manage_group(self, event: AstrMessageEvent) -> bool:
         """能不能操作 NTR 开关、清理图鉴这类群级管理指令
 
         插件管理员，或者群主 / 群管理员都可以。让群里的管理自己开关，
-        不用每次都来找我改配置。
+        不用每次都来找我改配置。aiocqhttp 直接读 sender.role；
+        QQ 官方机器人没有这个字段，得去查一次群成员信息。
         """
         uid = str(event.get_sender_id())
         if uid in self.admins:
             return True
-        return self._sender_role(event) in ("owner", "admin")
+        if self._sender_role(event) in ("owner", "admin"):
+            return True
+        return await self._qq_member_role(event, uid) in ("owner", "admin")
+
+    async def _qq_member_role(self, event: AstrMessageEvent, uid: str) -> str:
+        """QQ 官方机器人查群成员身份（owner / admin / member）
+
+        走 /v2/groups/{group_openid}/members/{member_openid}，返回里有 member_role。
+        这个接口目前是内邀白名单，没开通会报 11253，那就只能当普通成员处理。
+        结果按「群 + 成员」缓存：查到的存久一点，查不到的也存一会儿，
+        免得每条指令都去撞一次接口。
+        """
+        raw = getattr(getattr(event, "message_obj", None), "raw_message", None)
+        group_openid = str(getattr(raw, "group_openid", "") or "")
+        if not group_openid:
+            # 不是 QQ 官方群消息，不用查
+            return ""
+
+        key = (group_openid, str(uid))
+        now = time.monotonic()
+        cached = self._role_cache.get(key)
+        if cached and cached[0] > now:
+            return cached[1]
+
+        api = getattr(getattr(event, "bot", None), "api", None)
+        http = getattr(api, "_http", None)
+        role, ttl = "", ROLE_FAIL_CACHE_SECONDS
+        if http is not None:
+            route = _qq_group_route(
+                "GET",
+                "/v2/groups/{group_openid}/members/{member_openid}",
+                group_openid=quote(group_openid, safe=""),
+                member_openid=quote(str(uid), safe=""),
+            )
+            try:
+                resp = await asyncio.wait_for(http.request(route), timeout=ROLE_LOOKUP_TIMEOUT)
+                if isinstance(resp, dict):
+                    role = str(resp.get("member_role") or "").lower()
+                    ttl = ROLE_CACHE_SECONDS
+            except Exception as exc:
+                logger.debug(f"[老婆] 查群成员身份失败（{uid}）：{exc!r}")
+
+        if len(self._role_cache) > 512:
+            self._role_cache.clear()
+        self._role_cache[key] = (now + ttl, role)
+        return role
 
     def _say_at(self, key: str, qq: str, **values) -> list:
         """取一条带 {目标} 的文案拼成消息链：{目标} 的位置换成 @qq
@@ -1843,7 +1896,7 @@ class WifePlugin(GalleryApiMixin, Star):
         uid = str(event.get_sender_id())
         nick = event.get_sender_name()
 
-        if not self._can_manage_group(event):
+        if not await self._can_manage_group(event):
             yield event.plain_result(self._say("no_permission", 昵称=nick))
             return
 
@@ -2338,7 +2391,7 @@ class WifePlugin(GalleryApiMixin, Star):
         不带参数只预览要改什么；带「确认」时，只有和最近一次预览完全相同的方案才会执行，
         没预览过、预览已过期或图片列表在这期间变了，都改为再预览一次。执行前备份图鉴文件。
         """
-        if not self._can_manage_group(event):
+        if not await self._can_manage_group(event):
             yield event.plain_result(
                 self._say("no_permission", 昵称=event.get_sender_name())
             )

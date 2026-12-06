@@ -81,10 +81,33 @@ class Result:
         return "".join(parts)
 
 
+class _Http:
+    """QQ 官方接口的替身：要么返回固定响应，要么抛指定的异常"""
+
+    def __init__(self, response=None, error=None):
+        self.response = response
+        self.error = error
+        self.calls = 0
+
+    async def request(self, route, **kwargs):
+        self.calls += 1
+        if self.error is not None:
+            raise self.error
+        return self.response
+
+
+class _Api:
+    def __init__(self, response=None, error=None):
+        self._http = _Http(response, error)
+
+
 class Bot:
-    def __init__(self, can_mute=True):
+    def __init__(self, can_mute=True, member_role=None, member_api_error=None):
         self.can_mute = can_mute
         self.bans = []
+        response = {"member_role": member_role} if member_role else None
+        # QQ 官方机器人查群成员身份走的就是 bot.api._http
+        self.api = _Api(response=response, error=member_api_error)
 
     async def set_group_ban(self, group_id, user_id, duration):
         if not self.can_mute:
@@ -96,15 +119,21 @@ class Event:
     """一条群消息。at 里的人会像 aiocqhttp 那样把「@昵称(QQ号)」拼进 message_str"""
 
     def __init__(self, text, uid="1001", nick="小明", gid="555", at=(), bot=None,
-                 role="member"):
+                 role="member", group_openid=None):
         chain = [Plain(text), *[At(qq, f"用户{qq}") for qq in at]]
         suffix = "".join(f" @用户{qq}({qq})" for qq in at)
         self.message_str = text + suffix
         # role 和 aiocqhttp 一致：owner / admin / member
+        raw = (
+            types.SimpleNamespace(group_openid=group_openid)
+            if group_openid
+            else None
+        )
         self.message_obj = types.SimpleNamespace(
             group_id=gid,
             message=[*chain, Plain(text)],
             sender=types.SimpleNamespace(role=role),
+            raw_message=raw,
         )
         self.uid = uid
         self.nick = nick

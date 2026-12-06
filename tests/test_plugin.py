@@ -1598,6 +1598,37 @@ class StaffPermissionTest(PluginCase):
         replies, _ = await self.say("清理图鉴", uid="1002")
         self.assertEqual(replies, [self.denied("1002")])
 
+    async def test_qq_official_admin_can_toggle_ntr(self):
+        """QQ 官方机器人：账号没 role 字段，靠查群成员信息拿到 admin"""
+        bot = _stubs.Bot(member_role="admin")
+        replies, _ = await self.say(
+            "切换ntr开关状态", uid="1003", group_openid="G_OPENID", bot=bot
+        )
+        self.assertEqual(replies, ["群友1003，NTR已关闭"])
+        self.assertEqual(bot.api._http.calls, 1)
+        # 同一个人再来一次，走缓存不再打接口
+        replies, _ = await self.say(
+            "切换ntr开关状态", uid="1003", group_openid="G_OPENID", bot=bot
+        )
+        self.assertEqual(replies, ["群友1003，NTR已开启"])
+        self.assertEqual(bot.api._http.calls, 1, "第二次应该命中缓存")
+
+    async def test_qq_official_owner_can_clean_gallery(self):
+        bot = _stubs.Bot(member_role="owner")
+        replies, _ = await self.say(
+            "清理图鉴", uid="1004", group_openid="G_OPENID", bot=bot
+        )
+        self.assertIn("图鉴记录", replies[0])
+
+    async def test_qq_official_without_api_permission_is_denied(self):
+        """接口没开白名单（11253）时按普通成员处理，不能越权"""
+        bot = _stubs.Bot(member_api_error=RuntimeError("11253 应用无接口访问权限"))
+        replies, _ = await self.say(
+            "切换ntr开关状态", uid="1003", group_openid="G_OPENID", bot=bot
+        )
+        self.assertEqual(replies, [self.denied("1003")])
+        self.assertTrue(self.plugin.ntr_statuses.get(GID, True))
+
 
 class ButtonMenuTest(PluginCase):
     """键盘按钮：常驻菜单里要能一键走到主要玩法"""
