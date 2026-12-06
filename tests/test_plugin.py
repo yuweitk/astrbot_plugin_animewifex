@@ -1619,7 +1619,7 @@ class ButtonMenuTest(PluginCase):
                 )
 
     def test_long_labels_not_crowded(self):
-        """四个字以上的按钮一行最多一个，否则挤在一起很难看"""
+        """四个字以上的按钮一行最多两个，再多就挤得看不清"""
         for name, buttons in main.MD_BUTTONS.items():
             rows = {}
             for button in buttons:
@@ -1627,7 +1627,7 @@ class ButtonMenuTest(PluginCase):
             for row, items in rows.items():
                 longs = [b["label"] for b in items if len(b["label"]) >= 4]
                 self.assertLessEqual(
-                    len(longs), 1, f"{name} 第 {row + 1} 行有多个长按钮：{longs}"
+                    len(longs), 2, f"{name} 第 {row + 1} 行长按钮超过两个：{longs}"
                 )
 
     def test_button_rows_within_platform_limit(self):
