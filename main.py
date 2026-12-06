@@ -18,7 +18,7 @@ from astrbot.api.message_components import At, Plain, Image
 
 from .buttons import build_keyboard
 from .crawl_service import CrawlScheduler, CrawlService
-from .crawler import SetuClient
+from .crawler import DEFAULT_HOT_TAGS, SetuClient
 from .gallery_api import GalleryApiMixin
 from .gallery_store import GalleryStore
 from .vision import VisionTagger
@@ -395,7 +395,7 @@ class WifePlugin(GalleryApiMixin, Star):
         return (
             interval,
             self._conf_int("crawl_num", 10, 1, 20),
-            self.config.get("crawl_tags") or "",
+            self.config.get("crawl_tags") or DEFAULT_HOT_TAGS,
             str(self.config.get("crawl_keyword") or "").strip(),
         )
 

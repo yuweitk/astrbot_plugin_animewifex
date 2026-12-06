@@ -69,6 +69,8 @@ function currentRows() {
   else if (state.tab === "rejected") rows = state.rejected;
   else rows = state.dupes;
   if (state.tab === "dupes") return rows;
+  // library / rejected 的搜索在服务端按全库过滤，前端不再二次过滤当前页
+  if (state.tab === "library" || state.tab === "rejected") return rows;
   return rows.filter((item) => {
     if (state.tab === "pending" && state.filterSource && item.source !== state.filterSource) {
       return false;
@@ -235,13 +237,13 @@ async function loadTab(tab, page) {
       state.total = data.total_pending || 0;
       renderStats(data);
     } else if (tab === "library") {
-      const data = await call("GET", "gallery/library", page ? { page } : {});
+      const data = await call("GET", "gallery/library", { page: page || 1, kw: state.search.trim() });
       state.library = data.items || [];
       state.page = data.page || 1;
       state.pages = data.pages || 1;
       state.total = data.total || 0;
     } else if (tab === "rejected") {
-      const data = await call("GET", "gallery/rejected", page ? { page } : {});
+      const data = await call("GET", "gallery/rejected", { page: page || 1, kw: state.search.trim() });
       state.rejected = data.items || [];
       state.page = data.page || 1;
       state.pages = data.pages || 1;
@@ -602,9 +604,15 @@ function bind() {
     state.filterSource = e.target.value;
     render();
   });
+  let searchTimer = null;
   $("#search").addEventListener("input", (e) => {
     state.search = e.target.value;
-    render();
+    if (state.tab === "library" || state.tab === "rejected") {
+      clearTimeout(searchTimer);
+      searchTimer = setTimeout(() => { loadTab(state.tab, 1); }, 220);
+    } else {
+      render();
+    }
   });
 
   $("#modal-close").addEventListener("click", closeModal);

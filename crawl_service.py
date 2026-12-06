@@ -17,7 +17,7 @@ import aiohttp
 
 from astrbot.api import logger
 
-from .crawler import FetchedImage, SetuClient, candidate_tags, now_ts
+from .crawler import DEFAULT_HOT_TAGS, FetchedImage, SetuClient, candidate_tags, now_ts
 from .gallery_store import GalleryStore, PendingItem, wife_filename
 from .vision import VisionTagger, shrink_for_vision
 

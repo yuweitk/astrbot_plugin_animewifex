@@ -27,6 +27,12 @@ except Exception:  # pragma: no cover
 
 API_ENDPOINT = "https://api.lolicon.app/setu/v2"
 
+# 图库里没填关键词时的默认热搜角色（2026 原神人气 + 冬季新番榜）。
+# 逗号是「或」，抓到谁算谁；只放图库里常见的角色，避免标签太窄抓不到图。
+DEFAULT_HOT_TAGS = (
+    "胡桃,雷电将军,芙宁娜,钟离,八重神子,初音未来,星野爱,芙莉莲,辛美尔,阿库亚"
+)
+
 # 标签里出现这些词说明是泛用标签，不能当角色或作品名用
 GENERIC_TAGS = {
     "女の子", "女孩子", "girl", "1girl", "solo", "オリジナル", "原创", "original",

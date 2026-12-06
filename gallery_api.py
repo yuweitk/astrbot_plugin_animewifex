@@ -37,6 +37,24 @@ IMAGE_MIME = {
 }
 
 
+def _kw_match(item: dict[str, Any], kw: str) -> bool:
+    """列表搜索：角色 / 作品 / 作者 / 标签 / 文件名都能命中。"""
+    if not kw:
+        return True
+    tags = item.get("tags") or []
+    hay = " ".join(
+        [
+            str(item.get("character") or ""),
+            str(item.get("series") or ""),
+            str(item.get("author") or ""),
+            str(item.get("title") or ""),
+            str(item.get("file") or ""),
+            " ".join(str(t) for t in tags),
+        ]
+    ).lower()
+    return kw in hay
+
+
 def ok(data: Any = None, message: str = "") -> dict[str, Any]:
     return {"status": "ok", "message": message, "data": data}
 
@@ -130,13 +148,34 @@ class GalleryApiMixin:
         只能用缩略图（228x304）——待审区一次最多 120 张，直接内联原图
         会生成几十 MB 的响应，页面卡死在那里，看见的就是一片灰框。
         """
+        import base64
+
         rows: list[dict[str, Any]] = []
         for item in pending:
             data = item.to_dict()
             path = gallery.thumbnail_path(item)
             if not os.path.isfile(path):
                 path = gallery.pending_path(item)
-            data["thumb"] = self._cached_thumb(item.item_id, path if os.path.isfile(path) else None)
+            thumb = self._cached_thumb(item.item_id, path if os.path.isfile(path) else None)
+            if not thumb:
+                # 通用缓存没命中时，抓图阶段已经在 _thumb/ 存过一张专用缩略图，
+                # 直接内联它，卡片就不会是灰的（最后才退回原图）。
+                for candidate in (
+                    gallery.thumbnail_path(item),
+                    gallery.pending_path(item),
+                ):
+                    if not os.path.isfile(candidate):
+                        continue
+                    try:
+                        with open(candidate, "rb") as handle:
+                            raw = handle.read()
+                    except OSError:
+                        continue
+                    if raw[:3] == b"\xff\xd8\xff" or raw[:8] == b"\x89PNG\r\n\x1a\n":
+                        mime = "image/jpeg" if raw[0] == 0xFF else "image/png"
+                        thumb = f"data:{mime};base64," + base64.b64encode(raw).decode("ascii")
+                        break
+            data["thumb"] = thumb
             rows.append(data)
         return rows
 
@@ -337,7 +376,10 @@ class GalleryApiMixin:
         except (TypeError, ValueError):
             page = 1
         size = 36
+        kw = str(request.query.get("kw") or "").strip().lower()
         rows = await asyncio.to_thread(gallery.list_library)
+        if kw:
+            rows = [r for r in rows if _kw_match(r, kw)]
         total = len(rows)
         start = (page - 1) * size
         chunk = rows[start : start + size]
@@ -360,7 +402,10 @@ class GalleryApiMixin:
         except (TypeError, ValueError):
             page = 1
         size = 36
+        kw = str(request.query.get("kw") or "").strip().lower()
         rows = await asyncio.to_thread(gallery.list_rejected)
+        if kw:
+            rows = [r for r in rows if _kw_match(r, kw)]
         total = len(rows)
         chunk = rows[(page - 1) * size : page * size]
         await self._attach_gallery_thumbs(chunk, "rejected")
@@ -567,13 +612,14 @@ class GalleryApiMixin:
         )
 
     async def api_gallery_crawl(self) -> dict[str, Any]:
+        service = getattr(self, "crawl_service", None)
         if service is None:
             return fail("抓图服务未初始化")
         if service.running:
             return fail("已经有一个抓图任务在跑了，等它结束再试")
         body = await request.json(default={}) or {}
         num = int(body.get("num") or self.crawl_num or 10)
-        tags = body.get("tags") or self.config.get("crawl_tags") or ""
+        tags = body.get("tags") or self.config.get("crawl_tags") or DEFAULT_HOT_TAGS
         keyword = str(body.get("keyword") or "").strip() or self._crawl_options()[3]
         service.start(
             num=max(1, min(num, 20)),
