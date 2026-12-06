@@ -168,22 +168,31 @@ def _menu(draw="抽老婆", check="查老婆", group="群老婆",
     ]
     if with_admin:
         buttons += _admin_row(3)
-        # 交换老婆得再 @ 一个人，单独占最后一行，前三行才不会被挤成四个
-        buttons.append(_md_button("swap", "交换老婆", swap, "default", 4))
+        buttons += _bottom_row(4, swap)
     return buttons
 
 
 def _admin_row(row: int) -> list[dict]:
-    """管理功能：第四行挤成一行，把行数省下来给交换老婆
+    """管理功能：第四行放重置与清理
 
-    重置牛 / 重置换 / 清理图鉴 / NTR 开关都是低频操作，一行放四个反而更好找；
-    NTR 开关放在最右侧，和重置键之间隔着清理图鉴，不容易误触。
+    NTR 开关属于全群开关，和「交换老婆」一起放在最后一行，
+    两个都是群级操作，凑一行看着也整齐。
     """
     return [
         _md_button("reset_ntr", "重置牛", "重置牛", "default", row),
         _md_button("reset_change", "重置换", "重置换", "default", row),
         _md_button("clean", "清理图鉴", "清理图鉴", "default", row),
+    ]
+
+
+def _bottom_row(row: int, swap: str = "交换老婆", label: str = "交换老婆") -> list[dict]:
+    """最后一行：NTR 开关 + 交换老婆，两个群级操作并排
+
+    swap 是按钮发出的指令，label 是按钮上显示的字（交换老婆页里叫「再发起交换」）。
+    """
+    return [
         _md_button("toggle_ntr", "NTR开关", "切换ntr开关状态", "default", row),
+        _md_button("swap", label, swap, "default", row),
     ]
 
 
@@ -199,7 +208,7 @@ MD_BUTTONS = {
         _md_button("group_gallery", "群图鉴", "群老婆图鉴", "default", 2),
         _md_button("rank", "老婆排行", "老婆排行", "default", 2),
         *_admin_row(3),
-        _md_button("swap", "交换老婆", "交换老婆", "default", 4),
+        *_bottom_row(4),
     ],
     "查老婆": _menu(),
     "群老婆": _menu(),
@@ -223,6 +232,7 @@ MD_BUTTONS = {
         _md_button("swap", "再发起交换", "交换老婆", "default", 2),
         _md_button("gallery", "图鉴", "老婆图鉴", "success", 2),
         *_admin_row(3),
+        *_bottom_row(4, "交换老婆", "再发起交换"),
     ],
     # 交换请求列表里每一行都能一键同意 / 拒绝
     "查看交换请求": [

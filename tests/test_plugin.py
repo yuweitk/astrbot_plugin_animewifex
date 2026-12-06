@@ -1630,6 +1630,22 @@ class ButtonMenuTest(PluginCase):
                     len(longs), 2, f"{name} 第 {row + 1} 行长按钮超过两个：{longs}"
                 )
 
+    def test_ntr_and_swap_share_last_row(self):
+        """NTR 开关和交换老婆要并排放在最后一行"""
+        for name, buttons in main.MD_BUTTONS.items():
+            ntr = [b for b in buttons if b["label"] == "NTR开关"]
+            if not ntr:
+                continue
+            row = ntr[0]["row"]
+            same_row = [b for b in buttons if b["row"] == row]
+            self.assertTrue(
+                any(b["value"] == "交换老婆" for b in same_row),
+                f"{name} 的 NTR 开关那一行没有交换老婆入口",
+            )
+            self.assertEqual(
+                row, max(b["row"] for b in buttons), f"{name} 的 NTR 开关不在最后一行"
+            )
+
     def test_button_rows_within_platform_limit(self):
         # QQ 官方自定义键盘最多 5 行，每行最多 5 个
         for name, buttons in main.MD_BUTTONS.items():
