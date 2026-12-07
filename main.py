@@ -871,11 +871,15 @@ class WifePlugin(GalleryApiMixin, Star):
         if not event.message_obj or not hasattr(event.message_obj, "message"):
             return None
         self_id = str(event.get_self_id())
+        # QQ 官方私聊里适配器塞了一个占位的 At(qq="qq_official") 指向机器人自身，
+        # 但 self_id 是 "unknown_selfid" 或真实 openid，两者对不上；这里显式跳过
+        # 这个占位符，免得「查老婆」把机器人自己当成目标，结果总是查不到。
+        bot_ids = {self_id, "qq_official", "unknown_selfid"}
         for comp in event.message_obj.message:
             if not isinstance(comp, At):
                 continue
             qq = str(comp.qq).strip()
-            if qq and qq.lower() != "all" and qq != self_id:
+            if qq and qq.lower() != "all" and qq not in bot_ids:
                 return qq
         return None
 
@@ -888,7 +892,7 @@ class WifePlugin(GalleryApiMixin, Star):
         name = self._command_arg(event, command)
         if not name:
             return None
-        cfg = self.load_group_config(str(event.message_obj.group_id))
+        cfg = self.load_group_config(self._event_gid(event))
         # 先按原样找，找不到再去掉末尾的标点找一次（「查老婆 小明！」）
         for candidate in dict.fromkeys((name, name.rstrip(TRAILING_PUNCT))):
             if not candidate:
@@ -975,6 +979,22 @@ class WifePlugin(GalleryApiMixin, Star):
 
     # ==================== 消息处理 ====================
 
+    def _is_private(self, event: AstrMessageEvent) -> bool:
+        """这条消息是不是私聊：没有有效群号就是私聊。"""
+        raw = getattr(getattr(event, "message_obj", None), "group_id", None)
+        return raw in (None, "", 0, "0")
+
+    def _event_gid(self, event: AstrMessageEvent) -> str:
+        """命令的数据分区键：群聊用真实群号，私聊按发送者建一个独立分区。
+
+        抽老婆、查老婆、图鉴这类功能只依赖「谁 + 哪天」，本来不需要群环境；
+        私聊里没有 group_id，用 private:<发送者> 当键，每个人各存各的，互不影响。
+        """
+        raw = getattr(getattr(event, "message_obj", None), "group_id", None)
+        if raw not in (None, "", 0, "0"):
+            return str(raw)
+        return f"private:{event.get_sender_id()}"
+
     def _md_active(self, event: AstrMessageEvent) -> bool:
         """当前会话要不要走 QQ 官方 markdown 图文 + 按钮"""
         return self.qq_md_enabled and supports_markdown(event)
@@ -985,7 +1005,7 @@ class WifePlugin(GalleryApiMixin, Star):
         name = getattr(comp, "name", "") or ""
         if not name and qq:
             try:
-                gid = str(event.message_obj.group_id)
+                gid = self._event_gid(event)
                 name = (self.load_group_profiles(gid).get(qq) or {}).get("nick") or ""
             except Exception:
                 name = ""
@@ -1050,13 +1070,20 @@ class WifePlugin(GalleryApiMixin, Star):
         )
         return await self.md_sender.send(event, content, keyboard)
 
-    @filter.event_message_type(EventMessageType.GROUP_MESSAGE)
+    @filter.event_message_type(
+        EventMessageType.GROUP_MESSAGE | EventMessageType.PRIVATE_MESSAGE
+    )
     async def on_all_messages(self, event: AstrMessageEvent):
-        """消息分发处理（仅群聊监听）"""
+        """消息分发处理（群聊 + 私聊）
+
+        私聊没有群号，_event_gid 会按发送者建独立分区，抽老婆/查老婆/图鉴/换老婆
+        这类只依赖「谁 + 哪天」的功能照常可用；需要 @ 群友的功能在私聊里找不到
+        目标，会走各自的「没找到」提示，不会报错。
+        """
         # AstrBot ≥ 4.30.0 的定时任务、后台工具结果也会走到这里，它们的文字是触发指令而不是群友发言
         if getattr(event, "event_kind", "message") != "message":
             return
-        if not event.message_obj or not hasattr(event.message_obj, "group_id"):
+        if not event.message_obj:
             return
 
         if self.need_prefix and not event.is_at_or_wake_command:
@@ -1083,7 +1110,7 @@ class WifePlugin(GalleryApiMixin, Star):
 
     async def animewife(self, event: AstrMessageEvent):
         """抽老婆"""
-        gid = str(event.message_obj.group_id)
+        gid = self._event_gid(event)
         uid = str(event.get_sender_id())
         nick = event.get_sender_name()
         today = get_today(self.tz)
@@ -1112,7 +1139,7 @@ class WifePlugin(GalleryApiMixin, Star):
 
     async def search_wife(self, event: AstrMessageEvent):
         """查老婆"""
-        gid = str(event.message_obj.group_id)
+        gid = self._event_gid(event)
         tid = self.parse_target(event, "查老婆")
         if not tid:
             name = self._command_arg(event, "查老婆").rstrip(TRAILING_PUNCT)
@@ -1630,7 +1657,7 @@ class WifePlugin(GalleryApiMixin, Star):
 
     async def group_wives(self, event: AstrMessageEvent):
         """群老婆一览：列出今天群里所有人的老婆"""
-        gid = str(event.message_obj.group_id)
+        gid = self._event_gid(event)
         uid = str(event.get_sender_id())
         view = group_wives_view(
             self.load_group_config(gid),
@@ -1644,7 +1671,7 @@ class WifePlugin(GalleryApiMixin, Star):
 
     async def wife_gallery(self, event: AstrMessageEvent):
         """老婆图鉴：查看自己或 @用户 已解锁的老婆"""
-        gid = str(event.message_obj.group_id)
+        gid = self._event_gid(event)
         uid = str(event.get_sender_id())
         tid = self.parse_at_target(event) or uid
         profiles = self.load_group_profiles(gid)
@@ -1667,7 +1694,7 @@ class WifePlugin(GalleryApiMixin, Star):
 
     async def group_gallery(self, event: AstrMessageEvent):
         """群老婆图鉴：全群合计的收集进度；带页码时翻看更早解锁的老婆"""
-        gid = str(event.message_obj.group_id)
+        gid = self._event_gid(event)
         uid = str(event.get_sender_id())
         profiles = self.load_group_profiles(gid)
 
@@ -1688,7 +1715,7 @@ class WifePlugin(GalleryApiMixin, Star):
 
     async def wife_rank(self, event: AstrMessageEvent):
         """老婆排行：图鉴榜、牛王榜、苦主榜；带榜单名时只看该榜"""
-        gid = str(event.message_obj.group_id)
+        gid = self._event_gid(event)
         uid = str(event.get_sender_id())
         view = rank_view(
             self.load_group_profiles(gid),
@@ -1705,7 +1732,7 @@ class WifePlugin(GalleryApiMixin, Star):
 
     async def ntr_wife(self, event: AstrMessageEvent):
         """牛老婆"""
-        gid = str(event.message_obj.group_id)
+        gid = self._event_gid(event)
         uid = str(event.get_sender_id())
         nick = event.get_sender_name()
         today = get_today(self.tz)
@@ -1823,7 +1850,7 @@ class WifePlugin(GalleryApiMixin, Star):
 
     async def revenge_wife(self, event: AstrMessageEvent):
         """复仇：对今天牛走自己老婆的人反击一次，成功率加倍，不消耗牛老婆次数"""
-        gid = str(event.message_obj.group_id)
+        gid = self._event_gid(event)
         uid = str(event.get_sender_id())
         nick = event.get_sender_name()
         today = get_today(self.tz)
@@ -1925,7 +1952,7 @@ class WifePlugin(GalleryApiMixin, Star):
             yield event.plain_result(self._say("no_permission", 昵称=nick))
             return
 
-        gid = str(event.message_obj.group_id)
+        gid = self._event_gid(event)
         async with self.get_group_lock(gid):
             new_status = not self.ntr_statuses.get(gid, True)
             self.ntr_statuses[gid] = new_status
@@ -1938,7 +1965,7 @@ class WifePlugin(GalleryApiMixin, Star):
 
     async def change_wife(self, event: AstrMessageEvent):
         """换老婆"""
-        gid = str(event.message_obj.group_id)
+        gid = self._event_gid(event)
         uid = str(event.get_sender_id())
         nick = event.get_sender_name()
         today = get_today(self.tz)
@@ -2011,7 +2038,7 @@ class WifePlugin(GalleryApiMixin, Star):
         label:    消息中的完整名称（如 "牛老婆"）
         short:    失败提示中的简称（如 "牛"）
         """
-        gid = str(event.message_obj.group_id)
+        gid = self._event_gid(event)
         uid = str(event.get_sender_id())
         nick = event.get_sender_name()
         today = get_today(self.tz)
@@ -2167,7 +2194,7 @@ class WifePlugin(GalleryApiMixin, Star):
 
     async def swap_wife(self, event: AstrMessageEvent):
         """发起交换老婆请求"""
-        gid = str(event.message_obj.group_id)
+        gid = self._event_gid(event)
         uid = str(event.get_sender_id())
         tid = self.parse_at_target(event)
         nick = event.get_sender_name()
@@ -2246,7 +2273,7 @@ class WifePlugin(GalleryApiMixin, Star):
 
     async def agree_swap_wife(self, event: AstrMessageEvent):
         """同意交换老婆"""
-        gid = str(event.message_obj.group_id)
+        gid = self._event_gid(event)
         tid = str(event.get_sender_id())
         uid = self.parse_at_target(event)
         nick = event.get_sender_name()
@@ -2309,7 +2336,7 @@ class WifePlugin(GalleryApiMixin, Star):
 
     async def reject_swap_wife(self, event: AstrMessageEvent):
         """拒绝交换老婆"""
-        gid = str(event.message_obj.group_id)
+        gid = self._event_gid(event)
         tid = str(event.get_sender_id())
         uid = self.parse_at_target(event)
         nick = event.get_sender_name()
@@ -2341,7 +2368,7 @@ class WifePlugin(GalleryApiMixin, Star):
 
     async def view_swap_requests(self, event: AstrMessageEvent):
         """查看当前交换请求"""
-        gid = str(event.message_obj.group_id)
+        gid = self._event_gid(event)
         me = str(event.get_sender_id())
         today = get_today(self.tz)
 
@@ -2422,7 +2449,7 @@ class WifePlugin(GalleryApiMixin, Star):
             )
             return
 
-        gid = str(event.message_obj.group_id)
+        gid = self._event_gid(event)
         arg = self._command_arg(event, "清理图鉴").strip(TRAILING_PUNCT)
         confirmed = arg == CONFIRM_WORD
         # 以现在能拿到的图片列表为准；拿不到列表时无从判断，什么都不做
