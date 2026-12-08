@@ -1063,6 +1063,12 @@ class WifePlugin(GalleryApiMixin, Star):
         content = "\n\n".join(blocks)
         if not content:
             return False
+        try:
+            nick = event.get_sender_name() or "你"
+            if f"@{nick}" not in content:
+                content = f"@{nick}\n\n{content}"
+        except Exception:
+            pass
 
         keyboard = build_keyboard(
             MD_BUTTONS.get(cmd) or MD_BUTTONS_DEFAULT,
