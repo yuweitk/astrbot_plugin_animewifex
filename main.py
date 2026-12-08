@@ -22,6 +22,7 @@ from .crawler import DEFAULT_HOT_TAGS, SetuClient
 from .gallery_api import GalleryApiMixin
 from .gallery_store import GalleryStore
 from .vision import VisionTagger
+from .image_hosting import CosImageHosting, from_plugin_config
 from .qqmd import (
     QQMarkdownSender,
     _qq_group_route,
@@ -343,7 +344,10 @@ class WifePlugin(GalleryApiMixin, Star):
         self._init_commands()
         self._init_storage()
         # QQ 官方机器人的 markdown 图片床（本地图先传临时素材再写进正文）
-        self.md_sender = QQMarkdownSender()
+        self._hosting = CosImageHosting(
+            from_plugin_config(self.config), tag="animewifex"
+        )
+        self.md_sender = QQMarkdownSender(self._hosting)
         # {群: (预览过的清理方案, 预览的时间)}，见 clean_gallery
         self._cleanup_previews = {}
         # {(group_openid, member_openid): (过期时间, 角色)}，QQ 官方机器人查身份用

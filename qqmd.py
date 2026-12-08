@@ -20,6 +20,8 @@ from typing import Any
 import aiohttp
 from astrbot.api import logger
 
+from .image_hosting import CosImageHosting, upload_with_fallback
+
 try:  # Pillow 是 AstrBot 的既有依赖，缺失时退化为原图上传
     from PIL import Image as PILImage
 except Exception:  # pragma: no cover - 环境缺 Pillow 时不影响文字回复
@@ -146,7 +148,9 @@ def compress_image(data: bytes, suffix: str) -> tuple[bytes, str, int, int]:
 class QQMarkdownSender:
     """把本地图片传成临时素材，再以 markdown + 内联键盘发出去"""
 
-    def __init__(self) -> None:
+    def __init__(self, hosting: CosImageHosting | None = None) -> None:
+        # 图床兜底（QQ 临时素材满额时改用 COS 签名链接），None 表示只用素材
+        self._hosting = hosting
         # (bot 自身 id, md5) -> (url, image_id, 宽, 高)
         self._cache: OrderedDict[tuple[str, str], tuple[str, str, int, int]] = (
             OrderedDict()
@@ -208,6 +212,18 @@ class QQMarkdownSender:
         return url, width, height
 
     async def _upload(
+        self, event: Any, data: bytes, path: str, suffix: str
+    ) -> tuple[str, str]:
+        """QQ 临时素材优先；满额/失败时回退 COS 签名 URL（可在插件配置里关）"""
+
+        async def _qq() -> tuple[str, str]:
+            return await self._upload_qq(event, data, path, suffix)
+
+        return await upload_with_fallback(
+            self._hosting, _qq, data, suffix, tag="图文"
+        )
+
+    async def _upload_qq(
         self, event: Any, data: bytes, path: str, suffix: str
     ) -> tuple[str, str]:
         """media-images 三步上传：prepare -> PUT -> complete，返回 (url, image_id)"""
