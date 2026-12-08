@@ -1064,9 +1064,11 @@ class WifePlugin(GalleryApiMixin, Star):
         if not content:
             return False
         try:
+            uid = str(event.get_sender_id() or "")
             nick = event.get_sender_name() or "你"
-            if f"@{nick}" not in content:
-                content = f"@{nick}\n\n{content}"
+            mention = f"<@{uid}>" if uid else f"@{nick}"
+            if f"<@{uid}>" not in content and f"@{nick}" not in content:
+                content = f"{mention}\n\n{content}"
         except Exception:
             pass
 
