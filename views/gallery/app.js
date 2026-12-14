@@ -547,7 +547,47 @@ function bind() {
     btn.addEventListener("click", () => loadTab(btn.dataset.tab, 1));
   });
 
-  $("#grid").addEventListener("click", (event) => {
+  // ── 移动端：长按进入多选模式 ──
+  // 桌面用 shift/ctrl 多选；手机没有修饰键，改为长按卡片切换选中，
+  // 长按期间不触发大图预览。
+  const grid = $("#grid");
+  let longPressTimer = null;
+  let longPressed = false;
+
+  const cancelLongPress = () => {
+    if (longPressTimer) { clearTimeout(longPressTimer); longPressTimer = null; }
+  };
+
+  grid.addEventListener("pointerdown", (event) => {
+    const card = event.target.closest(".card");
+    if (!card) return;
+    if (event.target.closest(".card-del")) return;
+    longPressed = false;
+    cancelLongPress();
+    longPressTimer = setTimeout(() => {
+      longPressed = true;
+      const key = card.dataset.key;
+      if (!key) return;
+      if (state.selected.has(key)) state.selected.delete(key);
+      else state.selected.add(key);
+      render();
+      // 触觉反馈（支持的设备）
+      try { if (navigator.vibrate) navigator.vibrate(30); } catch (e) {}
+    }, 450);
+  });
+  grid.addEventListener("pointerup", cancelLongPress);
+  grid.addEventListener("pointerleave", cancelLongPress);
+  grid.addEventListener("pointercancel", cancelLongPress);
+  // 长按后阻止后续 click 打开大图
+  grid.addEventListener("pointermove", (event) => {
+    if (longPressTimer) {
+      // 手指滑动（滚动页面）时取消长按
+      cancelLongPress();
+    }
+  }, { passive: true });
+
+  grid.addEventListener("click", (event) => {
+    if (longPressed) { longPressed = false; return; }
     const del = event.target.closest(".card-del");
     if (del) {
       event.stopPropagation();
@@ -560,8 +600,9 @@ function bind() {
     const kind = card.dataset.kind || state.tab;
     const file = card.dataset.file || "";
 
-    // shift / ctrl 点击是多选，普通点击打开大图
-    if (event.shiftKey || event.ctrlKey || event.metaKey) {
+    // shift / ctrl 点击是多选；移动端长按也已进入多选模式，
+    // 选中态非空时点击卡片继续切换选中，而不是打开大图。
+    if (event.shiftKey || event.ctrlKey || event.metaKey || state.selected.size > 0) {
       if (state.selected.has(key)) state.selected.delete(key);
       else state.selected.add(key);
       render();
@@ -592,6 +633,14 @@ function bind() {
     rows.forEach((it) => (all ? state.selected.delete(keyOf(it)) : state.selected.add(keyOf(it))));
     render();
   });
+
+  const clearSel = $("#btn-clear-sel");
+  if (clearSel) {
+    clearSel.addEventListener("click", () => {
+      state.selected.clear();
+      render();
+    });
+  }
 
   $("#btn-approve").addEventListener("click", approveSelected);
   $("#btn-reject").addEventListener("click", rejectSelected);
