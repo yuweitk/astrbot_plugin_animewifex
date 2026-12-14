@@ -6,6 +6,7 @@ const state = {
   pending: [],
   library: [],
   rejected: [],
+  trash: [],
   dupes: [],
   page: 1,
   pages: 1,
@@ -97,10 +98,12 @@ function currentRows() {
   if (state.tab === "pending") rows = state.pending;
   else if (state.tab === "library") rows = state.library;
   else if (state.tab === "rejected") rows = state.rejected;
+  else if (state.tab === "trash") rows = state.trash;
   else rows = state.dupes;
   if (state.tab === "dupes") return rows;
   // library / rejected 的搜索在服务端按全库过滤，前端不再二次过滤当前页
   if (state.tab === "library" || state.tab === "rejected") return rows;
+  if (state.tab === "trash") return rows;
   return rows.filter((item) => {
     if (state.tab === "pending" && state.filterSource && item.source !== state.filterSource) {
       return false;
@@ -177,7 +180,9 @@ function renderGrid() {
         ? "待审区是空的，点右上角抓一批新图试试"
         : state.tab === "library"
           ? "图库里还没有图片"
-          : "拒绝区是空的";
+          : state.tab === "trash"
+            ? "回收站是空的"
+            : "拒绝区是空的";
     grid.innerHTML = `<p class="empty">${msg}</p>`;
     return;
   }
@@ -210,8 +215,11 @@ function renderTools() {
   show("#btn-reclaim", tab === "library" || tab === "dupes");
   show("#btn-restore", tab === "rejected");
   show("#btn-purge", tab === "rejected");
+  show("#btn-trash-restore", tab === "trash");
+  show("#btn-trash-purge", tab === "trash");
+  show("#btn-trash-clear", tab === "trash");
   show("#btn-dupes", tab === "library");
-  show("#btn-select-all", tab !== "dupes");
+  show("#btn-select-all", tab !== "dupes" && tab !== "trash");
   show("#filter-source-wrap", tab === "pending");
 }
 
@@ -278,6 +286,12 @@ async function loadTab(tab, page) {
       state.page = data.page || 1;
       state.pages = data.pages || 1;
       state.total = data.total || 0;
+    } else if (tab === "trash") {
+      const data = await call("GET", "gallery/trash");
+      state.trash = data.items || [];
+      state.page = 1;
+      state.pages = 1;
+      state.total = state.trash.length;
     } else if (tab === "dupes") {
       const data = await call("GET", "gallery/duplicates", { kind: "library", page: page || 1 });
       state.dupes = data.groups || [];
@@ -378,6 +392,47 @@ async function purgeSelected() {
     await loadTab("rejected");
   } catch (error) {
     toast(`删除失败：${error.message || error}`);
+  }
+}
+
+// ── 回收站操作 ──
+
+async function trashRestoreSelected() {
+  const files = keysToFiles(selectedKeys());
+  if (!files.length) return toast("先选几张图");
+  if (!(await ask(`把选中的 ${files.length} 张恢复到图库？`, "↩️"))) return;
+  try {
+    const res = await call("POST", "gallery/trash/restore", { files });
+    toast(`已恢复 ${res.restored ? res.restored.length : 0} 张`);
+    await loadTab("trash");
+  } catch (error) {
+    toast(`恢复失败：${error.message || error}`);
+  }
+}
+
+async function trashPurgeSelected() {
+  const files = keysToFiles(selectedKeys());
+  if (!files.length) return toast("先选几张图");
+  if (!(await ask(`彻底删除 ${files.length} 张图？此操作不可恢复。`, "🔥"))) return;
+  if (!(await ask("再确认一次：删除后无法找回。", "⚠️"))) return;
+  try {
+    const res = await call("POST", "gallery/trash/purge", { files });
+    toast(`已彻底删除 ${res.deleted || 0} 张`);
+    await loadTab("trash");
+  } catch (error) {
+    toast(`删除失败：${error.message || error}`);
+  }
+}
+
+async function trashClearAll() {
+  if (!(await ask("清空回收站？里面的图会全部永久删除。", "🔥"))) return;
+  if (!(await ask("再确认一次：清空后无法找回。", "⚠️"))) return;
+  try {
+    const res = await call("POST", "gallery/trash/clear", { confirm: true });
+    toast(`已清空回收站，删除 ${res.deleted || 0} 张`);
+    await loadTab("trash");
+  } catch (error) {
+    toast(`清空失败：${error.message || error}`);
   }
 }
 
@@ -677,6 +732,12 @@ function bind() {
   $("#btn-reclaim").addEventListener("click", reclaimSelected);
   $("#btn-restore").addEventListener("click", restoreSelected);
   $("#btn-purge").addEventListener("click", purgeSelected);
+  const trs = $("#btn-trash-restore");
+  if (trs) trs.addEventListener("click", trashRestoreSelected);
+  const trp = $("#btn-trash-purge");
+  if (trp) trp.addEventListener("click", trashPurgeSelected);
+  const trc = $("#btn-trash-clear");
+  if (trc) trc.addEventListener("click", trashClearAll);
   $("#btn-dupes").addEventListener("click", findDupes);
 
   $("#filter-source").addEventListener("change", (e) => {

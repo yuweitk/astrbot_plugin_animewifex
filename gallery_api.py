@@ -86,6 +86,10 @@ class GalleryApiMixin:
             ("gallery/config", self.api_gallery_get_config, ["GET"], "图库配置"),
             ("gallery/config", self.api_gallery_save_config, ["POST"], "保存图库配置"),
             ("gallery/delete", self.api_gallery_delete, ["POST"], "删除已入库图片"),
+            ("gallery/trash", self.api_gallery_trash, ["GET"], "回收站列表"),
+            ("gallery/trash/restore", self.api_gallery_trash_restore, ["POST"], "从回收站恢复"),
+            ("gallery/trash/purge", self.api_gallery_trash_purge, ["POST"], "永久删除回收站图片"),
+            ("gallery/trash/clear", self.api_gallery_trash_clear, ["POST"], "清空回收站"),
         )
         for route, handler, methods, desc in routes:
             self.context.register_web_api(f"{prefix}/{route}", handler, methods, desc)
@@ -270,24 +274,72 @@ class GalleryApiMixin:
         return ok({"file": name}, f"已入库：{name}")
 
     async def api_gallery_delete(self) -> dict[str, Any]:
-        """从正式图库里删掉一张图（审核页点错了、或者后期不想要的）"""
+        """从正式图库里删掉一张图（移入回收站，可恢复）"""
         body = await request.json(default={}) or {}
         rel = str(body.get("file") or "").strip()
         if not rel or ".." in rel:
             return fail("文件名不合法")
         gallery = self._gallery()
-        path = os.path.abspath(os.path.join(gallery.wife_dir, rel))
-        base = os.path.abspath(gallery.wife_dir)
-        if os.path.commonpath([base, path]) != base:
-            return fail("文件名不合法")
-        if not os.path.isfile(path):
+        moved = await asyncio.to_thread(gallery.move_to_trash, rel)
+        if not moved:
             return fail("文件不存在")
-        try:
-            os.remove(path)
-        except OSError as exc:
-            return fail(f"删除失败：{exc}")
         self._invalidate_pool()
-        return ok({"file": rel}, "已删除")
+        return ok({"file": moved}, "已移入回收站")
+
+    # ---------- 回收站 ----------
+
+    async def api_gallery_trash(self) -> dict[str, Any]:
+        """列出回收站里的图片"""
+        gallery = self._gallery()
+        rows = await asyncio.to_thread(gallery.list_trash)
+        await self._attach_gallery_thumbs(rows, "trash")
+        return ok({"items": rows})
+
+    async def api_gallery_trash_restore(self) -> dict[str, Any]:
+        """把回收站里的图恢复到图库"""
+        body = await request.json(default={}) or {}
+        files = [str(f) for f in (body.get("files") or []) if f]
+        if not files:
+            return fail("没有选择图片")
+        gallery = self._gallery()
+        restored, failed = [], []
+        for rel in files:
+            if ".." in rel:
+                failed.append(rel)
+                continue
+            got = await asyncio.to_thread(gallery.restore_from_trash, rel)
+            (restored if got else failed).append(got or rel)
+        self._invalidate_pool()
+        msg = f"已恢复 {len(restored)} 张"
+        if failed:
+            msg += f"，{len(failed)} 张失败"
+        return ok({"restored": restored, "failed": failed}, msg)
+
+    async def api_gallery_trash_purge(self) -> dict[str, Any]:
+        """彻底删除回收站里的图（不可恢复）"""
+        body = await request.json(default={}) or {}
+        files = [str(f) for f in (body.get("files") or []) if f]
+        if not files:
+            return fail("没有选择图片")
+        gallery = self._gallery()
+        deleted = 0
+        for rel in files:
+            if ".." in rel:
+                continue
+            if await asyncio.to_thread(gallery.delete_from_trash, rel):
+                deleted += 1
+        self._invalidate_pool()
+        return ok({"deleted": deleted}, f"已永久删除 {deleted} 张")
+
+    async def api_gallery_trash_clear(self) -> dict[str, Any]:
+        """清空回收站"""
+        body = await request.json(default={}) or {}
+        if not body.get("confirm"):
+            return fail("清空回收站不可恢复，需要二次确认")
+        gallery = self._gallery()
+        n = await asyncio.to_thread(gallery.clear_trash)
+        self._invalidate_pool()
+        return ok({"deleted": n}, f"已清空回收站，删除 {n} 张")
 
     # ---------- 抓图 ----------
 
@@ -347,11 +399,12 @@ class GalleryApiMixin:
             key = rel
             if not key:
                 return fail("缺少文件名")
-            path = (
-                gallery.rejected_path(key)
-                if kind == "rejected"
-                else gallery.library_path(key)
-            )
+            if kind == "rejected":
+                path = gallery.rejected_path(key)
+            elif kind == "trash":
+                path = gallery.trash_path(key)
+            else:
+                path = gallery.library_path(key)
             if not path:
                 return fail("图片不存在")
         cached = await asyncio.to_thread(self._cached_thumb, key, path)
@@ -430,6 +483,8 @@ class GalleryApiMixin:
             return fail("缺少文件名")
         if kind == "rejected":
             path = gallery.rejected_path(rel)
+        elif kind == "trash":
+            path = gallery.trash_path(rel)
         else:
             path = gallery.library_path(rel)
         if not path:

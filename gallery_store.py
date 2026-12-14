@@ -115,8 +115,10 @@ class GalleryStore:
         self.wife_dir = os.path.join(img_root, "wife")
         self.pending_root = os.path.join(img_root, "pending")
         self.rejected_root = os.path.join(img_root, "rejected")
+        # 回收站：从正式图库删除的图先放这里，可恢复或彻底删除
+        self.trash_root = os.path.join(img_root, "trash")
         self.index_file = os.path.join(img_root, "gallery_index.json")
-        for path in (self.wife_dir, self.pending_root, self.rejected_root):
+        for path in (self.wife_dir, self.pending_root, self.rejected_root, self.trash_root):
             os.makedirs(path, exist_ok=True)
 
     # ---------- 索引 ----------
@@ -316,6 +318,107 @@ class GalleryStore:
         except ValueError:
             return None
         return path if os.path.isfile(path) else None
+
+    # ---------- 回收站 ----------
+
+    def trash_path(self, rel: str) -> str | None:
+        """回收站里某个相对路径的绝对路径；越界返回 None"""
+        base = os.path.abspath(self.trash_root)
+        path = os.path.abspath(os.path.join(base, rel))
+        try:
+            if os.path.commonpath([base, path]) != base:
+                return None
+        except ValueError:
+            return None
+        return path if os.path.isfile(path) else None
+
+    def move_to_trash(self, rel: str) -> str | None:
+        """把正式图库里的图移入回收站，返回回收站内的相对路径。
+
+        保留原目录层级，重名时自动加序号，绝不覆盖已有文件。
+        """
+        src = self.library_path(rel)
+        if not src:
+            return None
+        rel_norm = rel.replace("\\", "/").lstrip("/")
+        dst = os.path.join(self.trash_root, rel_norm)
+        os.makedirs(os.path.dirname(dst) or self.trash_root, exist_ok=True)
+        if os.path.exists(dst):
+            stem, ext = os.path.splitext(dst)
+            counter = 1
+            while os.path.exists(f"{stem}_{counter}{ext}"):
+                counter += 1
+            dst = f"{stem}_{counter}{ext}"
+        shutil.move(src, dst)
+        self.purge_empty_dirs()
+        return os.path.relpath(dst, self.trash_root).replace(os.sep, "/")
+
+    def restore_from_trash(self, rel: str) -> str | None:
+        """把回收站里的图恢复到正式图库，返回图库内相对路径。"""
+        src = self.trash_path(rel)
+        if not src:
+            return None
+        rel_norm = rel.replace("\\", "/").lstrip("/")
+        dst = os.path.join(self.wife_dir, rel_norm)
+        os.makedirs(os.path.dirname(dst) or self.wife_dir, exist_ok=True)
+        if os.path.exists(dst):
+            stem, ext = os.path.splitext(dst)
+            counter = 1
+            while os.path.exists(f"{stem}_{counter}{ext}"):
+                counter += 1
+            dst = f"{stem}_{counter}{ext}"
+        shutil.move(src, dst)
+        self.purge_empty_dirs()
+        return os.path.relpath(dst, self.wife_dir).replace(os.sep, "/")
+
+    def delete_from_trash(self, rel: str) -> bool:
+        """彻底删除回收站里的一张图。"""
+        src = self.trash_path(rel)
+        if not src:
+            return False
+        try:
+            os.remove(src)
+        except OSError:
+            return False
+        self.purge_empty_dirs()
+        return True
+
+    def clear_trash(self) -> int:
+        """清空回收站，返回删除的文件数。"""
+        count = 0
+        for path in iter_images(self.trash_root):
+            try:
+                os.remove(path)
+                count += 1
+            except OSError:
+                continue
+        self.purge_empty_dirs()
+        return count
+
+    def list_trash(self) -> list[dict[str, Any]]:
+        """列出回收站里的图片"""
+        rows: list[dict[str, Any]] = []
+        for path in iter_images(self.trash_root):
+            rel = os.path.relpath(path, self.trash_root).replace(os.sep, "/")
+            name = os.path.basename(path)
+            series, character = wife_key_from_name(name)
+            try:
+                size = os.path.getsize(path)
+            except OSError:
+                size = 0
+            try:
+                deleted_at = os.path.getmtime(path)
+            except OSError:
+                deleted_at = 0
+            rows.append({
+                "file": rel,
+                "character": character,
+                "series": series,
+                "size": size,
+                "deleted_at": deleted_at,
+            })
+        rows.sort(key=lambda r: r["deleted_at"], reverse=True)
+        return rows
 
     def list_rejected(self) -> list[dict[str, Any]]:
         """列出拒绝区里的图片"""
