@@ -5,7 +5,7 @@
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <meta name="referrer" content="no-referrer" />
     <title>老婆图库</title>
-    <link rel="stylesheet" href="./style.css?v=7987098b" />
+    <link rel="stylesheet" href="./style.css" />
   </head>
   <body>
     <header class="topbar">
@@ -125,6 +125,19 @@
     </div>
 
     <div id="toast" class="toast hidden"></div>
-    <script type="module" src="./app.js?v=aca3c0fc"></script>
+
+    <!-- 自定义确认框：手机浏览器（微信/QQ 内置）会屏蔽原生 confirm()，
+         导致删除等操作被静默取消，这里用页面内确认替代。 -->
+    <div id="ask" class="modal hidden">
+      <div class="modal-body ask-body">
+        <div class="ask-icon" id="ask-icon">⚠️</div>
+        <p id="ask-msg" class="ask-msg"></p>
+        <div class="ask-actions">
+          <button type="button" id="ask-no" class="ghost">取消</button>
+          <button type="button" id="ask-yes" class="danger">确定</button>
+        </div>
+      </div>
+    </div>
+    <script type="module" src="./app.js"></script>
   </body>
 </html>

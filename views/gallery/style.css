@@ -350,3 +350,112 @@ button.danger { background: var(--danger); border-color: var(--danger); color: #
   font-size: 13px;
   color: var(--text2);
 }
+
+/* ── 页面内确认框（替代原生 confirm，手机浏览器可用）── */
+#ask {
+  background: rgba(12, 16, 24, .52);
+  backdrop-filter: blur(6px);
+  -webkit-backdrop-filter: blur(6px);
+  animation: ask-fade .16s ease-out;
+}
+@keyframes ask-fade {
+  from { opacity: 0; }
+  to   { opacity: 1; }
+}
+
+.ask-body {
+  max-width: 320px;
+  width: 100%;
+  padding: 24px 22px 18px;
+  text-align: center;
+  border-radius: 18px;
+  background: var(--card-bg, #fff);
+  box-shadow: 0 18px 50px rgba(0, 0, 0, .28), 0 2px 8px rgba(0, 0, 0, .08);
+  animation: ask-pop .22s cubic-bezier(.2, .9, .3, 1.2);
+}
+@keyframes ask-pop {
+  from { opacity: 0; transform: translateY(12px) scale(.94); }
+  to   { opacity: 1; transform: translateY(0) scale(1); }
+}
+
+.ask-msg {
+  margin: 0 0 20px;
+  font-size: 15px;
+  line-height: 1.65;
+  font-weight: 500;
+  color: var(--text, #1b1c1d);
+  word-break: break-word;
+}
+
+.ask-actions {
+  display: flex;
+  gap: 10px;
+}
+.ask-actions button {
+  flex: 1;
+  padding: 11px 0;
+  font-size: 15px;
+  font-weight: 500;
+  border-radius: 11px;
+  border: none;
+  cursor: pointer;
+  transition: transform .12s ease, filter .15s ease, background .15s ease;
+  -webkit-tap-highlight-color: transparent;
+}
+.ask-actions button:active {
+  transform: scale(.96);
+}
+
+/* 取消：柔和中性 */
+.ask-actions .ghost {
+  background: var(--astrbot-color-surface-secondary, #f1f3f5);
+  color: var(--text, #1b1c1d);
+  border: 1px solid var(--card-border, #e3e6ea);
+}
+.ask-actions .ghost:hover {
+  background: var(--astrbot-color-surface-hover, #e9ecef);
+}
+
+/* 确定：危险操作渐变 */
+.ask-actions .danger {
+  background: linear-gradient(135deg, #ff6b6b, var(--danger, #e5484d));
+  color: #fff;
+  box-shadow: 0 4px 12px rgba(229, 72, 77, .32);
+}
+.ask-actions .danger:hover {
+  filter: brightness(1.06);
+}
+
+/* 移动端：按钮加高，便于点按 */
+@media (pointer: coarse) {
+  .ask-actions button {
+    padding: 13px 0;
+    font-size: 15.5px;
+  }
+  .ask-body {
+    max-width: 300px;
+    padding: 26px 20px 20px;
+  }
+}
+
+/* 深色模式适配 */
+@media (prefers-color-scheme: dark) {
+  .ask-actions .ghost {
+    background: #2a2e35;
+    border-color: #3a3f47;
+    color: #e8eaed;
+  }
+  .ask-actions .ghost:hover { background: #333941; }
+}
+
+/* 确认框图标 */
+.ask-icon {
+  font-size: 34px;
+  line-height: 1;
+  margin-bottom: 12px;
+  animation: ask-icon-in .3s cubic-bezier(.2, .9, .3, 1.4) .05s both;
+}
+@keyframes ask-icon-in {
+  from { opacity: 0; transform: scale(.5) rotate(-12deg); }
+  to   { opacity: 1; transform: scale(1) rotate(0); }
+}

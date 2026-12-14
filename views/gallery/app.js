@@ -40,6 +40,36 @@ function toast(text) {
   toastTimer = setTimeout(() => el.classList.add("hidden"), 2800);
 }
 
+// 页面内确认框，替代原生 confirm()。
+// 微信/QQ 内置浏览器常屏蔽 confirm()，会直接返回 false，
+// 导致删除等操作被静默取消（点了完全没反应）。
+function ask(message, icon) {
+  return new Promise((resolve) => {
+    const box = $("#ask");
+    const msg = $("#ask-msg");
+    const yes = $("#ask-yes");
+    const no = $("#ask-no");
+    const ic = $("#ask-icon");
+    if (!box || !msg || !yes || !no) { resolve(window.confirm(message)); return; }
+    msg.textContent = message;
+    if (ic) ic.textContent = icon || "⚠️";
+    box.classList.remove("hidden");
+    const done = (val) => {
+      box.classList.add("hidden");
+      yes.removeEventListener("click", onYes);
+      no.removeEventListener("click", onNo);
+      box.removeEventListener("click", onBackdrop);
+      resolve(val);
+    };
+    const onYes = (e) => { e.stopPropagation(); done(true); };
+    const onNo = (e) => { e.stopPropagation(); done(false); };
+    const onBackdrop = (e) => { if (e.target === box) done(false); };
+    yes.addEventListener("click", onYes);
+    no.addEventListener("click", onNo);
+    box.addEventListener("click", onBackdrop);
+  });
+}
+
 const SOURCE_LABEL = { vision: "AI 认出", tag: "仅标签", manual: "手动" };
 const TAB_LABEL = { pending: "待审核", library: "已入库", rejected: "拒绝区", dupes: "重复图" };
 
@@ -314,7 +344,7 @@ async function rejectSelected() {
 async function reclaimSelected() {
   const files = keysToFiles(selectedKeys());
   if (!files.length) return toast("先选几张图");
-  if (!confirm(`确定把选中的 ${files.length} 张回收进拒绝区？`)) return;
+  if (!(await ask(`确定把选中的 ${files.length} 张回收进拒绝区？`, "♻️"))) return;
   try {
     const res = await call("POST", "gallery/reclaim", { files });
     toast(`已回收 ${res.moved || 0} 张`);
@@ -327,7 +357,7 @@ async function reclaimSelected() {
 async function restoreSelected() {
   const files = keysToFiles(selectedKeys());
   if (!files.length) return toast("先选几张图");
-  if (!confirm(`确定把选中的 ${files.length} 张恢复到图库？`)) return;
+  if (!(await ask(`确定把选中的 ${files.length} 张恢复到图库？`, "↩️"))) return;
   try {
     const res = await call("POST", "gallery/restore", { files, to_library: true });
     toast(`已恢复 ${res.moved || 0} 张`);
@@ -340,8 +370,8 @@ async function restoreSelected() {
 async function purgeSelected() {
   const files = keysToFiles(selectedKeys());
   if (!files.length) return toast("先选几张图");
-  if (!confirm(`永久删除 ${files.length} 张图？此操作不可恢复。`)) return;
-  if (!confirm("再确认一次：删除后无法找回。")) return;
+  if (!(await ask(`永久删除 ${files.length} 张图？此操作不可恢复。`, "🗑️"))) return;
+  if (!(await ask("再确认一次：删除后无法找回。", "⚠️"))) return;
   try {
     const res = await call("POST", "gallery/purge", { files, confirm: true });
     toast(`已永久删除 ${res.deleted || 0} 张`);
@@ -362,12 +392,12 @@ async function deleteOne(kind, file, itemId, fromModal) {
       toast("已移入拒绝区");
     } else if (kind === "library") {
       if (!file) return;
-      if (!confirm(`把「${file.split("/").pop()}」从图库删掉？删了就找不回了。`)) return;
+      if (!(await ask(`把「${file.split("/").pop()}」从图库删掉？删了就找不回了。`, "🗑️"))) return;
       await call("POST", "gallery/delete", { file });
       toast("已删除");
     } else {
       if (!file) return;
-      if (!confirm(`永久删除「${file.split("/").pop()}」？拒绝区的图删了也找不回。`)) return;
+      if (!(await ask(`永久删除「${file.split("/").pop()}」？拒绝区的图删了也找不回。`, "🔥"))) return;
       await call("POST", "gallery/purge", { files: [file], confirm: true });
       toast("已永久删除");
     }
