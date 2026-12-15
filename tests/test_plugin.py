@@ -762,7 +762,15 @@ class PluginCase(unittest.IsolatedAsyncioTestCase):
         if patcher:
             patcher.start()
         try:
-            replies = [r async for r in self.plugin.on_all_messages(event)]
+            # 指令已经是 AstrBot 标准指令，这里模拟标准指令的匹配：
+            # 「指令名」或「指令名 + 空格 + 参数」交给对应处理器，
+            # 标点紧贴的写法（「抽老婆！」）走 on_all_messages 兜底。
+            cmd = self.plugin._match_command(self.plugin._clean_text(event))
+            normalized = re.sub(r"\s+", " ", self.plugin._clean_text(event))
+            if cmd and (normalized == cmd or normalized.startswith(f"{cmd} ")):
+                replies = [r async for r in self.plugin._dispatch(event, cmd)]
+            else:
+                replies = [r async for r in self.plugin.on_all_messages(event)]
         finally:
             if patcher:
                 patcher.stop()
@@ -1559,7 +1567,12 @@ class ImageModeTest(PluginCase):
             # 渲染成功但图片没发出去
             event = _stubs.Event(command, uid="1001", nick="群友1001", gid=GID)
             event.send_error = RuntimeError("retcode=1200")
-            replies = [r.text async for r in self.plugin.on_all_messages(event)]
+            cmd = self.plugin._match_command(self.plugin._clean_text(event))
+            normalized = re.sub(r"\s+", " ", self.plugin._clean_text(event))
+            if cmd and (normalized == cmd or normalized.startswith(f"{cmd} ")):
+                replies = [r.text async for r in self.plugin._dispatch(event, cmd)]
+            else:
+                replies = [r.text async for r in self.plugin.on_all_messages(event)]
             self.assertEqual(replies, expected, command)
 
 

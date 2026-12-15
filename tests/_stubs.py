@@ -6,6 +6,7 @@
 
 import importlib
 import importlib.util
+import enum
 import logging
 import os
 import sys
@@ -147,9 +148,22 @@ class Event:
         self.uid = uid
         self.nick = nick
         self.bot = bot or Bot()
-        self.is_at_or_wake_command = False
+        self.is_at_or_wake_command = True
+        """测试里的消息都当作已被唤醒（@机器人 / 唤醒前缀），标准指令才会响应"""
+        self._extras = {}
+        self.call_llm = False
         self.sent = []
         self.send_error = None
+
+    def set_extra(self, key, value):
+        self._extras[key] = value
+
+    def get_extra(self, key, default=None):
+        return self._extras.get(key, default)
+
+    def should_call_llm(self, call_llm):
+        # 与 AstrBot 一致：参数为 True 表示「禁止默认 LLM 请求」
+        self.call_llm = call_llm
 
     def get_sender_id(self):
         return self.uid
@@ -227,6 +241,15 @@ def _passthrough(*_args, **_kwargs):
     return wrap
 
 
+class _EventMessageType(enum.Flag):
+    """与 AstrBot 的 EventMessageType 一致，可以按位或"""
+
+    GROUP_MESSAGE = enum.auto()
+    PRIVATE_MESSAGE = enum.auto()
+    OTHER_MESSAGE = enum.auto()
+    ALL = GROUP_MESSAGE | PRIVATE_MESSAGE | OTHER_MESSAGE
+
+
 class _NoNetwork:
     """aiohttp 的替身：测试不联网，任何请求都当作失败"""
 
@@ -260,8 +283,11 @@ def install():
 
     event_filter = module(
         "astrbot.api.event.filter",
-        EventMessageType=types.SimpleNamespace(GROUP_MESSAGE="group"),
+        EventMessageType=_EventMessageType,
         event_message_type=_passthrough,
+        # 标准指令在测试里不参与过滤：测试直接调用处理器，注册与否由 AstrBot 决定
+        command=_passthrough,
+        permission_type=_passthrough,
     )
     module("astrbot")
     module("astrbot.api", logger=logger, AstrBotConfig=Config)

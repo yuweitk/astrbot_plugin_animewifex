@@ -1082,28 +1082,25 @@ class WifePlugin(GalleryApiMixin, Star):
         )
         return await self.md_sender.send(event, content, keyboard)
 
-    @filter.event_message_type(
-        EventMessageType.GROUP_MESSAGE | EventMessageType.PRIVATE_MESSAGE
-    )
-    async def on_all_messages(self, event: AstrMessageEvent):
-        """消息分发处理（群聊 + 私聊）
+    # ==================== 指令分发 ====================
 
-        私聊没有群号，_event_gid 会按发送者建独立分区，抽老婆/查老婆/图鉴/换老婆
-        这类只依赖「谁 + 哪天」的功能照常可用；需要 @ 群友的功能在私聊里找不到
-        目标，会走各自的「没找到」提示，不会报错。
+    async def _dispatch(self, event: AstrMessageEvent, cmd: str):
+        """执行一条指令并发送结果
+
+        标准指令（CommandFilter）和标点兜底（on_all_messages）都从这里出去，
+        两个入口共用同一套 markdown 改写与读数据失败的提示。
+
+        这里不调用 stop_event：它会让管道在下一次 yield 时就退出，
+        一条指令里分几条消息发的玩法（牛老婆的通知、交换请求等）会被截断。
+        只关掉默认的 LLM 请求，指令已经答过了，不需要大模型再答一遍。
         """
-        # AstrBot ≥ 4.30.0 的定时任务、后台工具结果也会走到这里，它们的文字是触发指令而不是群友发言
-        if getattr(event, "event_kind", "message") != "message":
+        # 标记这条消息已经由本插件处理，兜底入口据此让路，避免同一句话执行两次
+        if event.get_extra("_wife_command_handled"):
             return
-        if not event.message_obj:
-            return
-
-        if self.need_prefix and not event.is_at_or_wake_command:
-            return
-
-        cmd = self._match_command(self._clean_text(event))
-        if not cmd:
-            return
+        event.set_extra("_wife_command_handled", cmd)
+        # 关掉默认的 LLM 请求：指令已经答过了，不需要大模型再答一遍。
+        # 注意 should_call_llm(True) 的语义是「禁止默认 LLM 请求」，参数名有点反直觉。
+        event.should_call_llm(True)
         try:
             async for res in self.commands[cmd](event):
                 if self._md_active(event):
@@ -1117,6 +1114,146 @@ class WifePlugin(GalleryApiMixin, Star):
         except DataUnreadable:
             # 各条指令都是先读数据、再改动和回复，读不出来时什么都还没做；原因已记进日志
             yield event.plain_result(self._say("data_busy"))
+
+    # ==================== 标准指令 ====================
+    # 每条指令都注册成 AstrBot 的标准指令（CommandFilter）：
+    #   · 群聊里要 @机器人 或带唤醒前缀才会触发，和别的插件一致；
+    #   · 控制面板的指令列表、调用统计、免前缀插件都能按指令名认出来；
+    #   · 不再是「监听所有群消息 + 自己查字典」的关键词指令。
+    # 唯一认不出来的是标点紧贴的写法（「抽老婆！」「老婆图鉴2」），
+    # 那些交给文件末尾的 on_all_messages 兜底，不会重复执行。
+
+    @filter.command("老婆帮助")
+    async def cmd_wife_help(self, event: AstrMessageEvent):
+        async for res in self._dispatch(event, "老婆帮助"):
+            yield res
+
+    @filter.command("抽老婆")
+    async def cmd_animewife(self, event: AstrMessageEvent):
+        async for res in self._dispatch(event, "抽老婆"):
+            yield res
+
+    @filter.command("查老婆")
+    async def cmd_search_wife(self, event: AstrMessageEvent):
+        async for res in self._dispatch(event, "查老婆"):
+            yield res
+
+    @filter.command("群老婆")
+    async def cmd_group_wives(self, event: AstrMessageEvent):
+        async for res in self._dispatch(event, "群老婆"):
+            yield res
+
+    @filter.command("老婆图鉴")
+    async def cmd_wife_gallery(self, event: AstrMessageEvent):
+        async for res in self._dispatch(event, "老婆图鉴"):
+            yield res
+
+    @filter.command("群老婆图鉴")
+    async def cmd_group_gallery(self, event: AstrMessageEvent):
+        async for res in self._dispatch(event, "群老婆图鉴"):
+            yield res
+
+    @filter.command("老婆排行")
+    async def cmd_wife_rank(self, event: AstrMessageEvent):
+        async for res in self._dispatch(event, "老婆排行"):
+            yield res
+
+    @filter.command("牛老婆")
+    async def cmd_ntr_wife(self, event: AstrMessageEvent):
+        async for res in self._dispatch(event, "牛老婆"):
+            yield res
+
+    @filter.command("复仇")
+    async def cmd_revenge_wife(self, event: AstrMessageEvent):
+        async for res in self._dispatch(event, "复仇"):
+            yield res
+
+    @filter.command("重置牛")
+    async def cmd_reset_ntr(self, event: AstrMessageEvent):
+        async for res in self._dispatch(event, "重置牛"):
+            yield res
+
+    @filter.command("切换ntr开关状态", alias={"切换NTR开关状态"})
+    async def cmd_switch_ntr(self, event: AstrMessageEvent):
+        async for res in self._dispatch(event, "切换ntr开关状态"):
+            yield res
+
+    @filter.command("换老婆")
+    async def cmd_change_wife(self, event: AstrMessageEvent):
+        async for res in self._dispatch(event, "换老婆"):
+            yield res
+
+    @filter.command("重置换")
+    async def cmd_reset_change_wife(self, event: AstrMessageEvent):
+        async for res in self._dispatch(event, "重置换"):
+            yield res
+
+    @filter.command("交换老婆")
+    async def cmd_swap_wife(self, event: AstrMessageEvent):
+        async for res in self._dispatch(event, "交换老婆"):
+            yield res
+
+    @filter.command("同意交换")
+    async def cmd_agree_swap_wife(self, event: AstrMessageEvent):
+        async for res in self._dispatch(event, "同意交换"):
+            yield res
+
+    @filter.command("拒绝交换")
+    async def cmd_reject_swap_wife(self, event: AstrMessageEvent):
+        async for res in self._dispatch(event, "拒绝交换"):
+            yield res
+
+    @filter.command("查看交换请求")
+    async def cmd_view_swap_requests(self, event: AstrMessageEvent):
+        async for res in self._dispatch(event, "查看交换请求"):
+            yield res
+
+    @filter.command("清理图鉴")
+    async def cmd_clean_gallery(self, event: AstrMessageEvent):
+        async for res in self._dispatch(event, "清理图鉴"):
+            yield res
+
+    # ==================== 标点兜底 ====================
+
+    @filter.event_message_type(
+        EventMessageType.GROUP_MESSAGE | EventMessageType.PRIVATE_MESSAGE
+    )
+    async def on_all_messages(self, event: AstrMessageEvent):
+        """标准指令认不出来的写法在这里补一刀（群聊 + 私聊）
+
+        标准指令只认「指令名」和「指令名 + 空格 + 参数」两种写法，
+        「抽老婆！」「老婆图鉴2」这类标点或参数紧贴着的写法匹配不上，
+        以前能用的现在会掉进闲聊，所以这里补一层。
+
+        注意这里是「兜底」而不是「关键词触发」：
+          · 只处理已经被唤醒的消息（@机器人 / 唤醒前缀 / 免前缀插件放行）；
+          · 没有被唤醒的普通群消息一律不管，不会再因为一句话里含「抽老婆」就响应；
+          · 标准指令能认的写法直接让路，两种写法不会重复执行。
+        """
+        # AstrBot ≥ 4.30.0 的定时任务、后台工具结果也会走到这里，它们的文字是触发指令而不是群友发言
+        if getattr(event, "event_kind", "message") != "message":
+            return
+        if not event.message_obj:
+            return
+
+        # 没被唤醒就不是指令，交给大模型或别的插件
+        if not event.is_at_or_wake_command:
+            return
+
+        text = self._clean_text(event)
+        cmd = self._match_command(text)
+        if not cmd:
+            return
+
+        # 标准指令会先规范化空白再匹配，这里照着做，避免两边判断不一致导致重复执行
+        normalized = re.sub(r"\s+", " ", text)
+        if normalized == cmd or normalized.startswith(f"{cmd} "):
+            return
+
+        async for res in self._dispatch(event, cmd):
+            yield res
+
+
 
     # ==================== 抽老婆与查询 ====================
 
