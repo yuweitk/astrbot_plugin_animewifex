@@ -191,7 +191,7 @@ function renderGrid() {
 
 function renderPager() {
   const el = $("#pager");
-  if (state.tab === "pending") {
+  if (state.pages <= 1) {
     el.innerHTML = "";
     return;
   }
@@ -270,9 +270,11 @@ async function loadTab(tab, page) {
   grid.innerHTML = `<p class="empty">正在加载…</p>`;
   try {
     if (tab === "pending") {
-      const data = await call("GET", "gallery/list");
+      const data = await call("GET", "gallery/list", { page: page || 1 });
       state.pending = data.pending || [];
       state.total = data.total_pending || 0;
+      state.page = data.page || 1;
+      state.pages = data.pages || 1;
       renderStats(data);
     } else if (tab === "library") {
       const data = await call("GET", "gallery/library", { page: page || 1, kw: state.search.trim() });

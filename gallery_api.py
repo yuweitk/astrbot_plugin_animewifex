@@ -126,14 +126,21 @@ class GalleryApiMixin:
 
         pending = [i for i in items if i.status == PENDING]
         pending.sort(key=lambda i: i.created_at, reverse=True)
-        pending = pending[:120]  # 一次最多回 120 张，再多就分页了
+        total = len(pending)
+        # 分页：一次 40 张，避免内联缩略图把响应撑大导致页面卡死
+        page = max(1, int(request.query.get("page") or 1))
+        per_page = 40
+        start = (page - 1) * per_page
+        pending = pending[start:start + per_page]
         rows = await self._inline_thumbs(gallery, pending)
         widths = [i.confidence for i in pending if i.character]
         stats = await asyncio.to_thread(stat_dirs, gallery)
         return ok(
             {
                 "pending": rows,
-                "total_pending": len(items),
+                "total_pending": total,
+                "page": page,
+                "pages": max(1, (total + per_page - 1) // per_page),
                 "avg_confidence": round(sum(widths) / len(widths), 3) if widths else 0,
                 "named": len(widths),
                 "library": stats,
@@ -157,29 +164,23 @@ class GalleryApiMixin:
         rows: list[dict[str, Any]] = []
         for item in pending:
             data = item.to_dict()
-            path = gallery.thumbnail_path(item)
-            if not os.path.isfile(path):
-                path = gallery.pending_path(item)
-            thumb = self._cached_thumb(item.item_id, path if os.path.isfile(path) else None)
+            thumb = None
+            # 优先用抓图阶段生成的 _thumb 缩略图（十几 KB）
+            tpath = gallery.thumbnail_path(item)
+            if os.path.isfile(tpath):
+                try:
+                    with open(tpath, "rb") as handle:
+                        raw = handle.read()
+                    if raw[:3] == b"\xff\xd8\xff":
+                        thumb = "data:image/jpeg;base64," + base64.b64encode(raw).decode("ascii")
+                    elif raw[:8] == b"\x89PNG\r\n\x1a\n":
+                        thumb = "data:image/png;base64," + base64.b64encode(raw).decode("ascii")
+                except OSError:
+                    thumb = None
+            # 缓存没命中才现场生成，且绝不内联原图
             if not thumb:
-                # 通用缓存没命中时，抓图阶段已经在 _thumb/ 存过一张专用缩略图，
-                # 直接内联它，卡片就不会是灰的（最后才退回原图）。
-                for candidate in (
-                    gallery.thumbnail_path(item),
-                    gallery.pending_path(item),
-                ):
-                    if not os.path.isfile(candidate):
-                        continue
-                    try:
-                        with open(candidate, "rb") as handle:
-                            raw = handle.read()
-                    except OSError:
-                        continue
-                    if raw[:3] == b"\xff\xd8\xff" or raw[:8] == b"\x89PNG\r\n\x1a\n":
-                        mime = "image/jpeg" if raw[0] == 0xFF else "image/png"
-                        thumb = f"data:{mime};base64," + base64.b64encode(raw).decode("ascii")
-                        break
-            data["thumb"] = thumb
+                thumb = self._cached_thumb(item.item_id, tpath if os.path.isfile(tpath) else None)
+            data["thumb"] = thumb or ""
             rows.append(data)
         return rows
 
