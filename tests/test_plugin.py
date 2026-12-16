@@ -12,6 +12,7 @@ import random
 import re
 import shutil
 import tempfile
+import types
 import unittest
 from datetime import datetime
 from unittest import mock
@@ -1279,6 +1280,102 @@ class NtrFlowTest(PluginCase):
                 "（你已连续 2 次牛到对方，成功率降低了，换个人试试吧）"
             ],
         )
+
+
+class TargetResolveTest(PluginCase):
+    """目标解析：艾特优先、昵称精确匹配、同名不猜、失败原因分开"""
+
+    def seed(self):
+        self.write_wives({"1001": POOL[0], "1002": POOL[2], "1003": POOL[3]})
+        self.write_profiles(
+            {
+                "1001": {"nick": "甲", "wives": {}, "stats": {}},
+                "1002": {"nick": "乙", "wives": {}, "stats": {}},
+                "1004": {"nick": "重名", "wives": {}, "stats": {}},
+                "1005": {"nick": "重名", "wives": {}, "stats": {}},
+            }
+        )
+
+    async def test_at_wins_over_name(self):
+        target, reason, _ = self.plugin.resolve_target(
+            _stubs.Event("牛老婆 乙", uid="1001", at=("1002",)), "牛老婆"
+        )
+        self.assertEqual((target, reason), ("1002", ""))
+
+    async def test_exact_name_from_records(self):
+        target, reason, _ = self.plugin.resolve_target(
+            _stubs.Event("牛老婆 群友1002", uid="1001"), "牛老婆"
+        )
+        self.assertEqual((target, reason), ("1002", ""))
+
+    async def test_name_from_profile_even_without_today_record(self):
+        # 档案里有昵称、今天却没抽老婆：也要认得出人，而不是报「请艾特」
+        target, reason, _ = self.plugin.resolve_target(
+            _stubs.Event("牛老婆 甲", uid="1002"), "牛老婆"
+        )
+        self.assertEqual((target, reason), ("1001", ""))
+
+    async def test_ambiguous_name_is_not_guessed(self):
+        target, reason, name = self.plugin.resolve_target(
+            _stubs.Event("牛老婆 重名", uid="1001"), "牛老婆"
+        )
+        self.assertEqual((target, reason, name), (None, "ambiguous", "重名"))
+
+    async def test_unknown_and_missing_are_distinct(self):
+        self.assertEqual(
+            self.plugin.resolve_target(_stubs.Event("牛老婆 查无此人", uid="1001"), "牛老婆"),
+            (None, "unknown", "查无此人"),
+        )
+        self.assertEqual(
+            self.plugin.resolve_target(_stubs.Event("牛老婆", uid="1001"), "牛老婆"),
+            (None, "missing", ""),
+        )
+
+    async def test_trailing_punctuation_is_ignored(self):
+        target, reason, _ = self.plugin.resolve_target(
+            _stubs.Event("牛老婆 群友1002！", uid="1001"), "牛老婆"
+        )
+        self.assertEqual((target, reason), ("1002", ""))
+
+    async def test_ntr_by_name_works_and_unknown_name_says_so(self):
+        replies, _ = await self.say("牛老婆 群友1002", roll=0.0)
+        self.assertIn("牛老婆成功", replies[0])
+        replies, _ = await self.say("牛老婆 查无此人", uid="1003")
+        self.assertEqual(replies, ["今天的老婆记录里没有找到「查无此人」，试试直接@TA吧~"])
+        replies, _ = await self.say("牛老婆 重名", uid="1003")
+        self.assertEqual(replies, ["「重名」在本群有不止一个人，请直接@你想选的那位哦~"])
+        # 没写目标时仍然提示艾特或昵称
+        replies, _ = await self.say("牛老婆", uid="1003")
+        self.assertEqual(replies, ["群友1003，请@你想牛的对象，或输入完整的昵称哦~"])
+
+    async def test_raw_mentions_recover_target(self):
+        """消息链只有机器人占位 At 时，用原始消息里的 mentions 补出目标"""
+        event = _stubs.Event("牛老婆", uid="1001")
+        event.message_obj.message = [_stubs.At("qq_official"), _stubs.Plain("牛老婆")]
+        event.message_obj.raw_message = types.SimpleNamespace(
+            mentions=[
+                types.SimpleNamespace(id="10000", is_you=True),
+                types.SimpleNamespace(id="1002", is_you=False),
+            ]
+        )
+        target, reason, _ = self.plugin.resolve_target(event, "牛老婆")
+        self.assertEqual((target, reason), ("1002", ""))
+        replies, _ = await self.say("牛老婆", at=("1002",), roll=0.0)
+        self.assertIn("牛老婆成功", replies[0])
+
+    async def test_raw_mentions_ignore_bot_and_all(self):
+        event = _stubs.Event("牛老婆", uid="1001")
+        event.message_obj.raw_message = types.SimpleNamespace(
+            mentions=[
+                types.SimpleNamespace(id="10000", is_you=True),
+                types.SimpleNamespace(id="all", is_you=False),
+            ]
+        )
+        self.assertIsNone(self.plugin.parse_at_target(event))
+
+    async def test_query_by_profile_name(self):
+        replies, _ = await self.say("查老婆 群友1003", uid="1001")
+        self.assertIn("群友1003", replies[0])
 
 
 class CleanGalleryTest(PluginCase):

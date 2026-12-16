@@ -885,25 +885,90 @@ class WifePlugin(GalleryApiMixin, Star):
             qq = str(comp.qq).strip()
             if qq and qq.lower() != "all" and qq not in bot_ids:
                 return qq
+        return self._raw_mention_target(event, bot_ids)
+
+    @staticmethod
+    def _raw_mention_target(event: AstrMessageEvent, bot_ids: set[str]) -> str | None:
+        """消息链里没有成员 At 时，从平台原始消息的 mentions 里补出目标
+
+        QQ 官方群消息的 mentions 与正文里的 <qqbot-at-user> 标记并不总是一致：
+        标记缺失时适配器拼不出 At 组件，消息链里只剩指向机器人的占位符，
+        但 mentions 仍然带着被艾特的人。这里只取平台明确标注「不是机器人」的条目，
+        不按正文文字猜，避免把普通文字误当成艾特。
+        """
+        raw = getattr(getattr(event, "message_obj", None), "raw_message", None)
+        mentions = getattr(raw, "mentions", None) or []
+        for mention in mentions:
+            if getattr(mention, "is_you", False) is True:
+                continue
+            ids = [
+                getattr(mention, attr, None)
+                for attr in ("id", "member_openid", "user_openid")
+            ]
+            for value in ids:
+                qq = str(value or "").strip()
+                if qq and qq.lower() != "all" and qq not in bot_ids:
+                    return qq
         return None
 
-    def parse_target(self, event: AstrMessageEvent, command: str) -> str | None:
-        """解析命令目标用户：优先取 @ 的人，其次按指令后面写的昵称在今天的老婆记录里找"""
+    def _named_people(self, gid: str) -> dict[str, set[str]]:
+        """本群「昵称 -> 用户」索引：今日老婆记录的 owner 与图鉴档案里的 nick
+
+        图鉴档案按群长期保存，改名后旧昵称仍可能命中；两处都收录，
+        才能让「牛老婆 昵称」在对方今天还没抽老婆时也认得出是谁。
+        """
+        people: dict[str, set[str]] = {}
+
+        def add(name, uid):
+            name = str(name or "").strip()
+            if name and uid:
+                people.setdefault(name, set()).add(str(uid))
+
+        for uid, wife in self.load_group_config(gid).items():
+            add(wife.get("owner"), uid)
+        for uid, profile in self.load_group_profiles(gid).items():
+            add((profile or {}).get("nick"), uid)
+        return people
+
+    def resolve_target(
+        self, event: AstrMessageEvent, command: str
+    ) -> tuple[str | None, str, str]:
+        """统一解析命令目标，返回 (用户, 失败原因)
+
+        原因取值：
+          ""        解析成功
+          "missing" 既没有 @ 也没有写昵称
+          "unknown" 写了昵称，但本群没有人用这个昵称
+          "ambiguous" 昵称对应到不止一个人，不替用户猜
+        艾特优先于昵称；昵称只做完全一致的匹配，避免把「小雨」认成「雨爲」。
+        """
         target = self.parse_at_target(event)
         if target:
-            return target
-
-        name = self._command_arg(event, command)
+            return target, "", ""
+        name = self._command_arg(event, command).strip(TRAILING_PUNCT)
         if not name:
-            return None
-        cfg = self.load_group_config(self._event_gid(event))
-        # 先按原样找，找不到再去掉末尾的标点找一次（「查老婆 小明！」）
-        for candidate in dict.fromkeys((name, name.rstrip(TRAILING_PUNCT))):
-            if not candidate:
+            return None, "missing", ""
+        people = self._named_people(self._event_gid(event))
+        # 名字里带空格时，参数会被整段保留；逐个候选尝试，先整名再逐词
+        for candidate in dict.fromkeys((name, name.strip())):
+            hits = people.get(candidate)
+            if not hits:
                 continue
-            for uid, wife in cfg.items():
-                if wife.get("owner") == candidate:
-                    return uid
+            if len(hits) > 1:
+                return None, "ambiguous", candidate
+            return next(iter(hits)), "", candidate
+        return None, "unknown", name
+
+    def parse_target(self, event: AstrMessageEvent, command: str) -> str | None:
+        """解析命令目标用户：优先取 @ 的人，其次按昵称在本群找人"""
+        return self.resolve_target(event, command)[0]
+
+    def _target_problem(self, reason: str, name: str) -> str | None:
+        """解析失败时该回哪条提示；没写目标时返回 None，交给各指令自己的文案"""
+        if reason == "ambiguous":
+            return self._say("target_ambiguous", 名字=name)
+        if reason == "unknown":
+            return self._say("query_not_found", 名字=name)
         return None
 
     @staticmethod
@@ -1289,12 +1354,12 @@ class WifePlugin(GalleryApiMixin, Star):
     async def search_wife(self, event: AstrMessageEvent):
         """查老婆"""
         gid = self._event_gid(event)
-        tid = self.parse_target(event, "查老婆")
+        tid, reason, name = self.resolve_target(event, "查老婆")
         if not tid:
-            name = self._command_arg(event, "查老婆").rstrip(TRAILING_PUNCT)
-            if name:
-                # 写了昵称却没找到时明确告知，而不是悄悄改查发送者自己
-                yield event.plain_result(self._say("query_not_found", 名字=name))
+            problem = self._target_problem(reason, name)
+            if problem:
+                # 写了昵称却没找到、或对应多个人时明确告知，而不是悄悄改查发送者自己
+                yield event.plain_result(problem)
                 return
             tid = str(event.get_sender_id())
         today = get_today(self.tz)
@@ -1886,7 +1951,8 @@ class WifePlugin(GalleryApiMixin, Star):
         nick = event.get_sender_name()
         today = get_today(self.tz)
 
-        tid = self.parse_target(event, "牛老婆")
+        tid, reason, name = self.resolve_target(event, "牛老婆")
+        problem = self._target_problem(reason, name)
 
         # 锁内只收集回复、出锁后统一发送，避免持锁等待消息发送
         replies = []
@@ -1899,6 +1965,8 @@ class WifePlugin(GalleryApiMixin, Star):
             cfg = self.load_group_config(gid)
             if not self.ntr_statuses.get(gid, True):
                 replies.append(event.plain_result(self._say("ntr_off")))
+            elif problem:
+                replies.append(event.plain_result(problem))
             elif not tid or tid == uid:
                 key = "ntr_no_target" if not tid else "ntr_self"
                 replies.append(event.plain_result(self._say(key, 昵称=nick)))

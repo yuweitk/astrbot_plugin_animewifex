@@ -373,6 +373,12 @@
         "default": "今天的老婆记录里没有找到「{名字}」，试试直接@TA吧~",
         "hint": "占位符：{名字}（指令后面写的昵称）"
       },
+      "target_ambiguous": {
+        "description": "昵称对应到多个人时的提示",
+        "type": "string",
+        "default": "「{名字}」在本群有不止一个人，请直接@你想选的那位哦~",
+        "hint": "可用占位符：{名字}（对方输入的昵称）"
+      },
       "ntr_no_target": {
         "description": "牛老婆没有指定对象",
         "type": "string",
