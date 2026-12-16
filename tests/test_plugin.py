@@ -1297,26 +1297,26 @@ class TargetResolveTest(PluginCase):
         )
 
     async def test_at_wins_over_name(self):
-        target, reason, _ = self.plugin.resolve_target(
+        target, reason, _, _ = self.plugin.resolve_target(
             _stubs.Event("牛老婆 乙", uid="1001", at=("1002",)), "牛老婆"
         )
         self.assertEqual((target, reason), ("1002", ""))
 
     async def test_exact_name_from_records(self):
-        target, reason, _ = self.plugin.resolve_target(
+        target, reason, _, _ = self.plugin.resolve_target(
             _stubs.Event("牛老婆 群友1002", uid="1001"), "牛老婆"
         )
         self.assertEqual((target, reason), ("1002", ""))
 
     async def test_name_from_profile_even_without_today_record(self):
         # 档案里有昵称、今天却没抽老婆：也要认得出人，而不是报「请艾特」
-        target, reason, _ = self.plugin.resolve_target(
+        target, reason, _, _ = self.plugin.resolve_target(
             _stubs.Event("牛老婆 甲", uid="1002"), "牛老婆"
         )
         self.assertEqual((target, reason), ("1001", ""))
 
     async def test_ambiguous_name_is_not_guessed(self):
-        target, reason, name = self.plugin.resolve_target(
+        target, reason, name, _ = self.plugin.resolve_target(
             _stubs.Event("牛老婆 重名", uid="1001"), "牛老婆"
         )
         self.assertEqual((target, reason, name), (None, "ambiguous", "重名"))
@@ -1324,15 +1324,15 @@ class TargetResolveTest(PluginCase):
     async def test_unknown_and_missing_are_distinct(self):
         self.assertEqual(
             self.plugin.resolve_target(_stubs.Event("牛老婆 查无此人", uid="1001"), "牛老婆"),
-            (None, "unknown", "查无此人"),
+            (None, "unknown", "查无此人", ""),
         )
         self.assertEqual(
             self.plugin.resolve_target(_stubs.Event("牛老婆", uid="1001"), "牛老婆"),
-            (None, "missing", ""),
+            (None, "missing", "", ""),
         )
 
     async def test_trailing_punctuation_is_ignored(self):
-        target, reason, _ = self.plugin.resolve_target(
+        target, reason, _, _ = self.plugin.resolve_target(
             _stubs.Event("牛老婆 群友1002！", uid="1001"), "牛老婆"
         )
         self.assertEqual((target, reason), ("1002", ""))
@@ -1358,7 +1358,7 @@ class TargetResolveTest(PluginCase):
                 types.SimpleNamespace(id="1002", is_you=False),
             ]
         )
-        target, reason, _ = self.plugin.resolve_target(event, "牛老婆")
+        target, reason, _, _ = self.plugin.resolve_target(event, "牛老婆")
         self.assertEqual((target, reason), ("1002", ""))
         replies, _ = await self.say("牛老婆", at=("1002",), roll=0.0)
         self.assertIn("牛老婆成功", replies[0])
@@ -1372,6 +1372,32 @@ class TargetResolveTest(PluginCase):
             ]
         )
         self.assertIsNone(self.plugin.parse_at_target(event))
+
+    async def test_suggest_close_name_for_traditional_chinese(self):
+        """档案里是繁体「連」，打简体「连」时给出相近提示而不是只说找不到"""
+        self.write_profiles(
+            {
+                "1001": {"nick": "甲", "wives": {}, "stats": {}},
+                "1002": {"nick": "連", "wives": {}, "stats": {}},
+            }
+        )
+        replies, _ = await self.say("牛老婆 连", uid="1001")
+        self.assertEqual(
+            replies,
+            ["本群没有「连」这个昵称，你是不是想找「連」？确认后请@TA或照着档案里的写法输入~"],
+        )
+
+    async def test_exact_traditional_name_still_works(self):
+        self.write_profiles(
+            {
+                "1001": {"nick": "甲", "wives": {}, "stats": {}},
+                "1002": {"nick": "連", "wives": {}, "stats": {}},
+            }
+        )
+        target, reason, _, _ = self.plugin.resolve_target(
+            _stubs.Event("牛老婆 連", uid="1001"), "牛老婆"
+        )
+        self.assertEqual((target, reason), ("1002", ""))
 
     async def test_query_by_profile_name(self):
         replies, _ = await self.say("查老婆 群友1003", uid="1001")

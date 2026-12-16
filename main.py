@@ -125,6 +125,35 @@ ROLE_FAIL_CACHE_SECONDS = 1800
 ROLE_LOOKUP_TIMEOUT = 3
 
 TRAILING_PUNCT = " \t\r\n!！?？。.~～,，、…"
+
+# 简繁 / 异体字折叠：只用于「你是不是想找某某」的提示，不改变精确匹配
+_FOLD = str.maketrans(
+    '連為雲鳳龍陳張劉黃楊趙吳孫馬鄭謝許鄧馮韓葉蘇賈羅鍾譚蕭歐陽偉國東華',
+    '连为云凤龙陈张刘黄杨赵吴孙马郑谢许邓冯韩叶苏贾罗钟谭萧欧阳伟国东华',
+)
+
+
+def _fold_name(name: str) -> str:
+    """昵称比较用的折叠形式：去空白、统一大小写、简繁异体归一"""
+    return "".join(str(name or "").split()).lower().translate(_FOLD)
+
+
+def _distance(a: str, b: str) -> int:
+    """编辑距离（只用于短昵称的相似提示）"""
+    if a == b:
+        return 0
+    if not a or not b:
+        return max(len(a), len(b))
+    prev = list(range(len(b) + 1))
+    for i, ca in enumerate(a, 1):
+        cur = [i]
+        for j, cb in enumerate(b, 1):
+            cur.append(
+                min(prev[j] + 1, cur[j - 1] + 1, prev[j - 1] + (ca != cb))
+            )
+        prev = cur
+    return prev[-1]
+
 # 页码只认独立的一段（「2」「第2页」）；限制位数，避免超长数字串触发整数转换上限
 PAGE_TOKEN = re.compile(r"第?(\d{1,6})页?")
 # 榜单参数：若干个榜单名，可带「榜」字和分隔符；开头的「榜」是为了让「老婆排行榜」也能用
@@ -932,8 +961,8 @@ class WifePlugin(GalleryApiMixin, Star):
 
     def resolve_target(
         self, event: AstrMessageEvent, command: str
-    ) -> tuple[str | None, str, str]:
-        """统一解析命令目标，返回 (用户, 失败原因)
+    ) -> tuple[str | None, str, str, str]:
+        """统一解析命令目标，返回 (用户, 失败原因, 输入的名字, 相近候选)
 
         原因取值：
           ""        解析成功
@@ -944,10 +973,10 @@ class WifePlugin(GalleryApiMixin, Star):
         """
         target = self.parse_at_target(event)
         if target:
-            return target, "", ""
+            return target, "", "", ""
         name = self._command_arg(event, command).strip(TRAILING_PUNCT)
         if not name:
-            return None, "missing", ""
+            return None, "missing", "", ""
         people = self._named_people(self._event_gid(event))
         # 名字里带空格时，参数会被整段保留；逐个候选尝试，先整名再逐词
         for candidate in dict.fromkeys((name, name.strip())):
@@ -955,19 +984,45 @@ class WifePlugin(GalleryApiMixin, Star):
             if not hits:
                 continue
             if len(hits) > 1:
-                return None, "ambiguous", candidate
-            return next(iter(hits)), "", candidate
-        return None, "unknown", name
+                return None, "ambiguous", candidate, ""
+            return next(iter(hits)), "", candidate, ""
+        # 找不到时再给一个相近的名字（简繁差异、少写一个字、只写了开头）
+        return None, "unknown", name, self._closest_name(people, name)
 
     def parse_target(self, event: AstrMessageEvent, command: str) -> str | None:
         """解析命令目标用户：优先取 @ 的人，其次按昵称在本群找人"""
         return self.resolve_target(event, command)[0]
 
-    def _target_problem(self, reason: str, name: str) -> str | None:
+    @staticmethod
+    def _closest_name(people: dict[str, set[str]], name: str) -> str:
+        """在已知昵称里找一个最像的，用于「你是不是想找某某」
+
+        只在能唯一确定时才给候选：包含关系、简繁异体（連/连）、
+        编辑距离 1。多个同样接近的名字时不猜，返回空串。
+        """
+        if not name:
+            return ""
+        folded = _fold_name(name)
+        candidates = set()
+        for known in people:
+            other = _fold_name(known)
+            if not other:
+                continue
+            if other == folded:
+                candidates.add(known)
+            elif len(folded) >= 2 and (folded in other or other in folded):
+                candidates.add(known)
+            elif len(folded) >= 2 and _distance(folded, other) <= 1:
+                candidates.add(known)
+        return candidates.pop() if len(candidates) == 1 else ""
+
+    def _target_problem(self, reason: str, name: str, close: str = "") -> str | None:
         """解析失败时该回哪条提示；没写目标时返回 None，交给各指令自己的文案"""
         if reason == "ambiguous":
             return self._say("target_ambiguous", 名字=name)
         if reason == "unknown":
+            if close:
+                return self._say("target_suggest", 名字=name, 候选=close)
             return self._say("query_not_found", 名字=name)
         return None
 
@@ -1354,9 +1409,9 @@ class WifePlugin(GalleryApiMixin, Star):
     async def search_wife(self, event: AstrMessageEvent):
         """查老婆"""
         gid = self._event_gid(event)
-        tid, reason, name = self.resolve_target(event, "查老婆")
+        tid, reason, name, close = self.resolve_target(event, "查老婆")
         if not tid:
-            problem = self._target_problem(reason, name)
+            problem = self._target_problem(reason, name, close)
             if problem:
                 # 写了昵称却没找到、或对应多个人时明确告知，而不是悄悄改查发送者自己
                 yield event.plain_result(problem)
@@ -1951,8 +2006,8 @@ class WifePlugin(GalleryApiMixin, Star):
         nick = event.get_sender_name()
         today = get_today(self.tz)
 
-        tid, reason, name = self.resolve_target(event, "牛老婆")
-        problem = self._target_problem(reason, name)
+        tid, reason, name, close = self.resolve_target(event, "牛老婆")
+        problem = self._target_problem(reason, name, close)
 
         # 锁内只收集回复、出锁后统一发送，避免持锁等待消息发送
         replies = []
