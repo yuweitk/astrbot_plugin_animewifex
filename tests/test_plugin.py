@@ -1373,19 +1373,42 @@ class TargetResolveTest(PluginCase):
         )
         self.assertIsNone(self.plugin.parse_at_target(event))
 
-    async def test_suggest_close_name_for_traditional_chinese(self):
-        """档案里是繁体「連」，打简体「连」时给出相近提示而不是只说找不到"""
+    async def test_traditional_simplified_name_matches_directly(self):
+        """档案里是繁体「連」，打简体「连」时也能直接命中"""
         self.write_profiles(
             {
                 "1001": {"nick": "甲", "wives": {}, "stats": {}},
                 "1002": {"nick": "連", "wives": {}, "stats": {}},
             }
         )
-        replies, _ = await self.say("牛老婆 连", uid="1001")
-        self.assertEqual(
-            replies,
-            ["本群没有「连」这个昵称，你是不是想找「連」？确认后请@TA或照着档案里的写法输入~"],
+        target, reason, _, _ = self.plugin.resolve_target(
+            _stubs.Event("牛老婆 连", uid="1001"), "牛老婆"
         )
+        self.assertEqual((target, reason), ("1002", ""))
+
+    async def test_weird_name_punctuation_and_emoji_match(self):
+        """带标点/Emoji/全半角/空格差异的昵称都能匹配"""
+        self.write_profiles(
+            {
+                "1001": {"nick": "甲", "wives": {}, "stats": {}},
+                "1002": {"nick": "林暮.", "wives": {}, "stats": {}},
+                "1003": {"nick": "♭✡& %*☑", "wives": {}, "stats": {}},
+                "1004": {"nick": "🍎𝗠𝗮𝘀𝘁𝗲𝗿", "wives": {}, "stats": {}},
+            }
+        )
+        for text, expected in [
+            ("牛老婆 林暮.", "1002"),
+            ("牛老婆 林暮", "1002"),
+            ("牛老婆 林暮！", "1002"),
+            ("牛老婆 林 暮", "1002"),
+            ("牛老婆 ♭✡&%*☑", "1003"),
+            ("牛老婆 Master", "1004"),
+            ("牛老婆 🍎Master", "1004"),
+        ]:
+            target, reason, _, _ = self.plugin.resolve_target(
+                _stubs.Event(text, uid="1001"), "牛老婆"
+            )
+            self.assertEqual((target, reason), (expected, ""), text)
 
     async def test_exact_traditional_name_still_works(self):
         self.write_profiles(

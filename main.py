@@ -2,6 +2,7 @@ import asyncio
 import os
 import random
 import re
+import unicodedata
 import time
 from datetime import datetime, timedelta, timezone
 from typing import Any
@@ -16,7 +17,14 @@ from astrbot.api.event import filter, AstrMessageEvent
 from astrbot.api.event.filter import EventMessageType
 from astrbot.api.message_components import At, Plain, Image
 
-from .buttons import build_keyboard
+from .buttons import build_keyboard, resolve_wake_prefix
+from .nickname_norm import (
+    candidate_keys as _candidate_keys,
+    fold_name as _fold_name,
+    loose_key as _loose_key,
+    name_key as _name_key,
+    similarity as _name_similarity,
+)
 from .crawl_service import CrawlScheduler, CrawlService
 from .crawler import DEFAULT_HOT_TAGS, SetuClient
 from .gallery_api import GalleryApiMixin
@@ -125,18 +133,6 @@ ROLE_FAIL_CACHE_SECONDS = 1800
 ROLE_LOOKUP_TIMEOUT = 3
 
 TRAILING_PUNCT = " \t\r\n!！?？。.~～,，、…"
-
-# 简繁 / 异体字折叠：只用于「你是不是想找某某」的提示，不改变精确匹配
-_FOLD = str.maketrans(
-    '連為雲鳳龍陳張劉黃楊趙吳孫馬鄭謝許鄧馮韓葉蘇賈羅鍾譚蕭歐陽偉國東華',
-    '连为云凤龙陈张刘黄杨赵吴孙马郑谢许邓冯韩叶苏贾罗钟谭萧欧阳伟国东华',
-)
-
-
-def _fold_name(name: str) -> str:
-    """昵称比较用的折叠形式：去空白、统一大小写、简繁异体归一"""
-    return "".join(str(name or "").split()).lower().translate(_FOLD)
-
 
 def _distance(a: str, b: str) -> int:
     """编辑距离（只用于短昵称的相似提示）"""
@@ -633,15 +629,15 @@ class WifePlugin(GalleryApiMixin, Star):
             "群老婆图鉴": (self.group_gallery, ARG_PAGE),
             "老婆排行": (self.wife_rank, ARG_BOARD),
             "牛老婆": (self.ntr_wife, ARG_NAME),
-            "复仇": (self.revenge_wife, ARG_NONE),
-            "重置牛": (self.reset_ntr, ARG_NONE),
+            "复仇": (self.revenge_wife, ARG_NAME),
+            "重置牛": (self.reset_ntr, ARG_NAME),
             "切换ntr开关状态": (self.switch_ntr, ARG_NONE),
             "切换NTR开关状态": (self.switch_ntr, ARG_NONE),
             "换老婆": (self.change_wife, ARG_NONE),
-            "重置换": (self.reset_change_wife, ARG_NONE),
-            "交换老婆": (self.swap_wife, ARG_NONE),
-            "同意交换": (self.agree_swap_wife, ARG_NONE),
-            "拒绝交换": (self.reject_swap_wife, ARG_NONE),
+            "重置换": (self.reset_change_wife, ARG_NAME),
+            "交换老婆": (self.swap_wife, ARG_NAME),
+            "同意交换": (self.agree_swap_wife, ARG_NAME),
+            "拒绝交换": (self.reject_swap_wife, ARG_NAME),
             "查看交换请求": (self.view_swap_requests, ARG_NONE),
             "清理图鉴": (self.clean_gallery, ARG_CONFIRM),
         }
@@ -969,25 +965,67 @@ class WifePlugin(GalleryApiMixin, Star):
           "missing" 既没有 @ 也没有写昵称
           "unknown" 写了昵称，但本群没有人用这个昵称
           "ambiguous" 昵称对应到不止一个人，不替用户猜
-        艾特优先于昵称；昵称只做完全一致的匹配，避免把「小雨」认成「雨爲」。
+        艾特优先于昵称；昵称先精确匹配，再按标点/空格/全半角/简繁/大小写归一匹配，避免把「小雨」认成「雨爲」。
         """
         target = self.parse_at_target(event)
         if target:
             return target, "", "", ""
-        name = self._command_arg(event, command).strip(TRAILING_PUNCT)
-        if not name:
+        raw_name = self._command_arg(event, command).strip()
+        # 同时保留原样（含标点）和去掉首尾标点的写法，优先精确匹配
+        candidates = list(dict.fromkeys(
+            x for x in (raw_name, raw_name.strip(TRAILING_PUNCT)) if x
+        ))
+        if not candidates:
             return None, "missing", "", ""
         people = self._named_people(self._event_gid(event))
-        # 名字里带空格时，参数会被整段保留；逐个候选尝试，先整名再逐词
-        for candidate in dict.fromkeys((name, name.strip())):
+        # 先按原始昵称精确匹配；再按归一化键匹配标点、空格、全半角、简繁、大小写差异
+        for candidate in candidates:
             hits = people.get(candidate)
-            if not hits:
-                continue
-            if len(hits) > 1:
-                return None, "ambiguous", candidate, ""
-            return next(iter(hits)), "", candidate, ""
+            if hits:
+                if len(hits) > 1:
+                    return None, "ambiguous", candidate, ""
+                return next(iter(hits)), "", candidate, ""
+        index: dict[str, set[str]] = {}
+        for known, uids in people.items():
+            for key in _candidate_keys(known):
+                index.setdefault(key, set()).update(uids)
+        for candidate in candidates:
+            for key in _candidate_keys(candidate):
+                hits = index.get(key)
+                if not hits:
+                    continue
+                if len(hits) > 1:
+                    return None, "ambiguous", candidate, ""
+                return next(iter(hits)), "", candidate, ""
+        # 模糊匹配：同群内唯一最接近的用户可直接认定；多个候选接近则不猜
+        cand_keys = [k for k in _candidate_keys(raw_name) if k]
+        if cand_keys and people:
+            scores: dict[str, float] = {}
+            for known, uids in people.items():
+                best = 0.0
+                for known_key in _candidate_keys(known):
+                    if not known_key:
+                        continue
+                    for ckey in cand_keys:
+                        best = max(best, _name_similarity(ckey, known_key))
+                if best <= 0:
+                    continue
+                for target_uid in uids:
+                    if best > scores.get(target_uid, 0.0):
+                        scores[target_uid] = best
+            if scores:
+                ranked = sorted(scores.items(), key=lambda item: item[1], reverse=True)
+                top_uid, top_score = ranked[0]
+                second_score = ranked[1][1] if len(ranked) > 1 else 0.0
+                min_len = min(len(k) for k in cand_keys)
+                threshold = 0.5 if min_len <= 2 else 0.6
+                shown = raw_name.strip(TRAILING_PUNCT) or raw_name
+                if top_score >= threshold:
+                    if second_score >= threshold and top_score - second_score < 0.1:
+                        return None, "ambiguous", shown, ""
+                    return top_uid, "", shown, ""
         # 找不到时再给一个相近的名字（简繁差异、少写一个字、只写了开头）
-        return None, "unknown", name, self._closest_name(people, name)
+        return None, "unknown", raw_name.strip(TRAILING_PUNCT) or raw_name, self._closest_name(people, raw_name)
 
     def parse_target(self, event: AstrMessageEvent, command: str) -> str | None:
         """解析命令目标用户：优先取 @ 的人，其次按昵称在本群找人"""
@@ -1002,10 +1040,10 @@ class WifePlugin(GalleryApiMixin, Star):
         """
         if not name:
             return ""
-        folded = _fold_name(name)
+        folded = _name_key(name) or _loose_key(name) or _fold_name(name)
         candidates = set()
         for known in people:
-            other = _fold_name(known)
+            other = _name_key(known) or _loose_key(known) or _fold_name(known)
             if not other:
                 continue
             if other == folded:
@@ -1199,6 +1237,7 @@ class WifePlugin(GalleryApiMixin, Star):
         keyboard = build_keyboard(
             MD_BUTTONS.get(cmd) or MD_BUTTONS_DEFAULT,
             callback_prefix="wife",
+            wake_prefix=resolve_wake_prefix(self.context, event),
         )
         return await self.md_sender.send(event, content, keyboard)
 
@@ -2126,7 +2165,11 @@ class WifePlugin(GalleryApiMixin, Star):
         uid = str(event.get_sender_id())
         nick = event.get_sender_name()
         today = get_today(self.tz)
-        picked = self.parse_at_target(event)
+        picked, reason, name, close = self.resolve_target(event, "复仇")
+        problem = self._target_problem(reason, name, close)
+        if problem:
+            yield event.plain_result(problem)
+            return
 
         replies = []
         async with self.get_group_lock(gid):
@@ -2302,7 +2345,7 @@ class WifePlugin(GalleryApiMixin, Star):
     # ==================== 重置相关 ====================
 
     async def _do_reset(
-        self, event: AstrMessageEvent, category: str, label: str, short: str
+        self, event: AstrMessageEvent, category: str, label: str, short: str, command: str
     ):
         """通用重置逻辑
 
@@ -2314,7 +2357,12 @@ class WifePlugin(GalleryApiMixin, Star):
         uid = str(event.get_sender_id())
         nick = event.get_sender_name()
         today = get_today(self.tz)
-        tid = self.parse_at_target(event) or uid
+        target, reason, name, close = self.resolve_target(event, command)
+        problem = self._target_problem(reason, name, close)
+        if problem:
+            yield event.plain_result(problem)
+            return
+        tid = target or uid
 
         if uid in self.admins:
             async with self.get_group_lock(gid):
@@ -2454,12 +2502,12 @@ class WifePlugin(GalleryApiMixin, Star):
 
     async def reset_ntr(self, event: AstrMessageEvent):
         """重置牛老婆次数"""
-        async for res in self._do_reset(event, "ntr", "牛老婆", "牛"):
+        async for res in self._do_reset(event, "ntr", "牛老婆", "牛", "重置牛"):
             yield res
 
     async def reset_change_wife(self, event: AstrMessageEvent):
         """重置换老婆次数"""
-        async for res in self._do_reset(event, "change", "换老婆", "换"):
+        async for res in self._do_reset(event, "change", "换老婆", "换", "重置换"):
             yield res
 
     # ==================== 交换老婆相关 ====================
@@ -2468,7 +2516,11 @@ class WifePlugin(GalleryApiMixin, Star):
         """发起交换老婆请求"""
         gid = self._event_gid(event)
         uid = str(event.get_sender_id())
-        tid = self.parse_at_target(event)
+        tid, reason, name, close = self.resolve_target(event, "交换老婆")
+        problem = self._target_problem(reason, name, close)
+        if problem:
+            yield event.plain_result(problem)
+            return
         nick = event.get_sender_name()
         today = get_today(self.tz)
 
@@ -2547,7 +2599,11 @@ class WifePlugin(GalleryApiMixin, Star):
         """同意交换老婆"""
         gid = self._event_gid(event)
         tid = str(event.get_sender_id())
-        uid = self.parse_at_target(event)
+        uid, reason, name, close = self.resolve_target(event, "同意交换")
+        problem = self._target_problem(reason, name, close)
+        if problem:
+            yield event.plain_result(problem)
+            return
         nick = event.get_sender_name()
         today = get_today(self.tz)
 
@@ -2610,7 +2666,11 @@ class WifePlugin(GalleryApiMixin, Star):
         """拒绝交换老婆"""
         gid = self._event_gid(event)
         tid = str(event.get_sender_id())
-        uid = self.parse_at_target(event)
+        uid, reason, name, close = self.resolve_target(event, "拒绝交换")
+        problem = self._target_problem(reason, name, close)
+        if problem:
+            yield event.plain_result(problem)
+            return
         nick = event.get_sender_name()
         today = get_today(self.tz)
 
