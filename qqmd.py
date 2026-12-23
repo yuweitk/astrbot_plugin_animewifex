@@ -14,7 +14,6 @@ import asyncio
 import hashlib
 import io
 import random
-from collections import OrderedDict
 from typing import Any
 
 import aiohttp
@@ -35,9 +34,6 @@ MAX_MD_CHARS = 4500
 
 # 单张图片上传上限（QQ 临时素材限制）
 MAX_UPLOAD_BYTES = 10 * 1024 * 1024
-
-# 临时素材库最多 100 张，缓存超过这个数就删最旧的
-MEDIA_CACHE_SIZE = 60
 
 # 上传前压缩：长边 1280 足够手机上看得清，又能把 5MB 的原图压到几百 KB
 UPLOAD_MAX_SIDE = 1280
@@ -151,11 +147,6 @@ class QQMarkdownSender:
     def __init__(self, hosting: CosImageHosting | None = None) -> None:
         # 图床兜底（QQ 临时素材满额时改用 COS 签名链接），None 表示只用素材
         self._hosting = hosting
-        # (bot 自身 id, md5) -> (url, image_id, 宽, 高)
-        self._cache: OrderedDict[tuple[str, str], tuple[str, str, int, int]] = (
-            OrderedDict()
-        )
-        self._lock = asyncio.Lock()
 
     # ---------- 上传 ----------
 
@@ -167,8 +158,12 @@ class QQMarkdownSender:
             raise RuntimeError("QQ 官方 Bot API 未就绪")
         return api
 
-    async def url_for(self, event: Any, path: str) -> tuple[str, int, int] | None:
-        """本地图片 -> (markdown 可用链接, 宽, 高)；失败返回 None"""
+    async def url_for(self, event: Any, path: str) -> tuple[str, int, int, str] | None:
+        """本地图片 -> (markdown 可用链接, 宽, 高, image_id)；失败返回 None
+
+        每次发送都上传新的临时素材；发送完成后由 send() 自动删除 image_id，
+        避免 QQ 临时素材库 100 张上限被历史图片占满。
+        """
         try:
             with open(path, "rb") as handle:
                 data = handle.read()
@@ -186,30 +181,12 @@ class QQMarkdownSender:
             logger.warning(f"[老婆MD] 图片超过 10MB，跳过：{path}")
             return None
 
-        digest = hashlib.md5(data).hexdigest()
-        bot_id = str(getattr(event, "get_self_id", lambda: "")() or "")
-        key = (bot_id, digest)
-        async with self._lock:
-            cached = self._cache.get(key)
-            if cached:
-                self._cache.move_to_end(key)
-                return cached[0], cached[2] or width, cached[3] or height
-
         try:
             url, image_id = await self._upload(event, data, path, suffix)
         except Exception:
             logger.error(f"[老婆MD] 上传图片失败：{path}", exc_info=True)
             return None
-
-        async with self._lock:
-            self._cache[key] = (url, image_id, width, height)
-            overflow = []
-            while len(self._cache) > MEDIA_CACHE_SIZE:
-                _, (_, old_id, _, _) = self._cache.popitem(last=False)
-                overflow.append(old_id)
-        for old_id in overflow:
-            asyncio.create_task(self._delete(event, old_id))
-        return url, width, height
+        return url, width, height, image_id
 
     async def _upload(
         self, event: Any, data: bytes, path: str, suffix: str
@@ -279,7 +256,26 @@ class QQMarkdownSender:
 
     # ---------- 发送 ----------
 
+    async def cleanup(self, event: Any, image_ids: list[str] | None) -> None:
+        """删除本次发送使用过的 QQ 临时素材。"""
+        for image_id in image_ids or []:
+            if image_id:
+                await self._delete(event, image_id)
+
     async def send(
+        self,
+        event: Any,
+        content: str,
+        keyboard: dict | None = None,
+        image_ids: list[str] | None = None,
+    ) -> bool:
+        """发送 markdown，并在发送结束后自动清理本次上传的临时素材。"""
+        try:
+            return await self._send_raw(event, content, keyboard)
+        finally:
+            await self.cleanup(event, image_ids)
+
+    async def _send_raw(
         self,
         event: Any,
         content: str,

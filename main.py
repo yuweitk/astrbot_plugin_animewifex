@@ -1204,6 +1204,7 @@ class WifePlugin(GalleryApiMixin, Star):
         title = MD_TITLES.get(cmd, cmd)
 
         blocks: list[str] = []
+        image_ids: list[str] = []
         if images:
             blocks.append(f"### {title}")
         if text:
@@ -1214,8 +1215,11 @@ class WifePlugin(GalleryApiMixin, Star):
             alt = title if is_card else (self._parse_wife_name(path)[0] or title)
             got = await self.md_sender.url_for(event, path)
             if not got:
+                await self.md_sender.cleanup(event, image_ids)
                 return False
-            url, w, h = got
+            url, w, h, image_id = got
+            if image_id:
+                image_ids.append(image_id)
             if w and h:
                 width, height = fit_size(w, h, width)
                 blocks.append(markdown_image(url, alt, width, height))
@@ -1239,7 +1243,7 @@ class WifePlugin(GalleryApiMixin, Star):
             callback_prefix="wife",
             wake_prefix=resolve_wake_prefix(self.context, event),
         )
-        return await self.md_sender.send(event, content, keyboard)
+        return await self.md_sender.send(event, content, keyboard, image_ids=image_ids)
 
     # ==================== 指令分发 ====================
 
